@@ -51,6 +51,7 @@ func Migrate(ctx context.Context, manager datastore.Manager) error {
 		&models.ConnectorConfig{},
 		&models.ConnectorCredential{},
 		&models.ScheduleDefinition{},
+		&models.TenantRetentionPolicy{},
 	)
 	if err != nil {
 		return fmt.Errorf("auto-migrate database schema: %w", err)

@@ -31,6 +31,7 @@ func Validate(spec *WorkflowSpec) *ValidationResult {
 	validateDependencyGraph(spec, result)
 	validateExpressions(spec, result)
 	validateTemplates(spec, result)
+	validateConnectCalls(spec, result)
 	validateRetryPolicies(spec, result)
 	validateTimeouts(spec, result)
 	validateSchedules(spec, result)

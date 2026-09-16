@@ -57,6 +57,7 @@ var truncateTables = []string{
 	"schedule_definitions",
 	"connector_configs",
 	"connector_credentials",
+	"tenant_retention_policies",
 }
 
 // DefaultServiceSuite provides a shared test harness for the default service.
@@ -82,6 +83,7 @@ type DefaultServiceSuite struct {
 	scopeRepo      repository.WorkflowScopeRunRepository
 	signalWaitRepo repository.WorkflowSignalWaitRepository
 	signalMsgRepo  repository.WorkflowSignalMessageRepository
+	retentionRepo  repository.TenantRetentionRepository
 }
 
 func TestDefaultServiceSuite(t *testing.T) {
@@ -124,6 +126,7 @@ func (s *DefaultServiceSuite) SetupSuite() {
 		&models.ScheduleDefinition{},
 		&models.ConnectorConfig{},
 		&models.ConnectorCredential{},
+		&models.TenantRetentionPolicy{},
 	)
 	s.Require().NoError(err, "auto-migrate")
 	s.Require().NoError(db.Exec(
@@ -155,6 +158,7 @@ func (s *DefaultServiceSuite) SetupSuite() {
 	s.scopeRepo = repository.NewWorkflowScopeRunRepository(p)
 	s.signalWaitRepo = repository.NewWorkflowSignalWaitRepository(p)
 	s.signalMsgRepo = repository.NewWorkflowSignalMessageRepository(p)
+	s.retentionRepo = repository.NewTenantRetentionRepository(p)
 	s.outputRepo = repository.NewWorkflowOutputRepository(p)
 	s.triggerRepo = repository.NewTriggerBindingRepository(p)
 	s.retryRepo = repository.NewRetryPolicyRepository(p)

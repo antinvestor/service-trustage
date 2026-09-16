@@ -33,6 +33,9 @@ type AuditEventRepository interface {
 	ListByInstanceWithLimit(ctx context.Context, instanceID string, limit int) ([]*models.WorkflowAuditEvent, error)
 	// DeleteBefore soft-deletes audit events older than the given time.
 	DeleteBefore(ctx context.Context, before time.Time, limit int) (int64, error)
+	// DeleteTimelineBefore soft-deletes timeline entries matching the sweep, so
+	// a tenant with its own retention is reaped on its own schedule.
+	DeleteTimelineBefore(ctx context.Context, sweep RetentionSweep) (int64, error)
 }
 
 type auditEventRepository struct {
@@ -63,16 +66,22 @@ func (r *auditEventRepository) DeleteBefore(
 	before time.Time,
 	limit int,
 ) (int64, error) {
+	return r.DeleteTimelineBefore(ctx, RetentionSweep{Before: before, Limit: limit})
+}
+
+// DeleteTimelineBefore soft-deletes timeline entries matching the sweep.
+func (r *auditEventRepository) DeleteTimelineBefore(
+	ctx context.Context,
+	sweep RetentionSweep,
+) (int64, error) {
 	db := r.BaseRepository.Pool().DB(ctx, false)
-	if limit <= 0 {
-		limit = 100
-	}
 
 	var ids []string
-	selectResult := db.Model(&models.WorkflowAuditEvent{}).
+
+	selectResult := sweep.apply(db.Model(&models.WorkflowAuditEvent{})).
 		Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).
-		Where("created_at < ? AND deleted_at IS NULL", before).
-		Limit(limit).
+		Where("created_at < ? AND deleted_at IS NULL", sweep.Before).
+		Limit(sweep.limit()).
 		Pluck("id", &ids)
 	if selectResult.Error != nil {
 		return 0, fmt.Errorf("select old audit events: %w", selectResult.Error)

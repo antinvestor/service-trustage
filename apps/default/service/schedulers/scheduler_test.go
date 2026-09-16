@@ -63,6 +63,7 @@ type SchedulerSuite struct {
 	scopeRepo      repository.WorkflowScopeRunRepository
 	signalWaitRepo repository.WorkflowSignalWaitRepository
 	signalMsgRepo  repository.WorkflowSignalMessageRepository
+	retentionRepo  repository.TenantRetentionRepository
 }
 
 func TestSchedulerSuite(t *testing.T) {
@@ -99,6 +100,7 @@ func (s *SchedulerSuite) SetupSuite() {
 		&models.WorkflowScopeRun{},
 		&models.WorkflowSignalWait{},
 		&models.WorkflowSignalMessage{},
+		&models.TenantRetentionPolicy{},
 	))
 	s.Require().NoError(db.Exec(
 		`CREATE UNIQUE INDEX IF NOT EXISTS uniq_workflow_state_schema
@@ -123,6 +125,7 @@ func (s *SchedulerSuite) SetupSuite() {
 	s.scopeRepo = repository.NewWorkflowScopeRunRepository(p)
 	s.signalWaitRepo = repository.NewWorkflowSignalWaitRepository(p)
 	s.signalMsgRepo = repository.NewWorkflowSignalMessageRepository(p)
+	s.retentionRepo = repository.NewTenantRetentionRepository(p)
 }
 
 func (s *SchedulerSuite) SetupTest() {
@@ -131,7 +134,7 @@ func (s *SchedulerSuite) SetupTest() {
 		`TRUNCATE event_log, workflow_audit_events, schedule_definitions, workflow_definitions,
 		 workflow_state_schemas, workflow_instances, workflow_state_executions, workflow_state_outputs,
 		 workflow_retry_policies, workflow_timers, workflow_scope_runs, workflow_signal_waits,
-		 workflow_signal_messages CASCADE`,
+		 workflow_signal_messages, tenant_retention_policies CASCADE`,
 	).Error)
 	s.Require().NoError(s.rawCache.Flush(ctx))
 }

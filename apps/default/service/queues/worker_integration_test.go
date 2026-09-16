@@ -448,9 +448,41 @@ func TestQueueHelpers_TableDriven(t *testing.T) {
 
 	t.Run("resolve step input uses payload when step input empty", func(t *testing.T) {
 		t.Parallel()
-		resolved, err := resolveStepInput(nil, json.RawMessage(`{"message":"hello"}`))
+		resolved, err := resolveStepInput(nil, json.RawMessage(`{"message":"hello"}`), nil)
 		require.NoError(t, err)
 		require.Equal(t, "hello", resolved["message"])
+	})
+
+	t.Run("resolve step input exposes engine metadata to templates", func(t *testing.T) {
+		t.Parallel()
+		resolved, err := resolveStepInput(
+			map[string]any{
+				"request": map[string]any{
+					"process": map[string]any{
+						"instance_id":  "{{ metadata.instance_id }}",
+						"execution_id": "{{ metadata.execution_id }}",
+						"workflow":     "{{ metadata.workflow }}",
+						"pinned":       "{{ payload.security_policy_hash }}",
+					},
+				},
+			},
+			json.RawMessage(`{"security_policy_hash":"0x5e"}`),
+			map[string]string{
+				"instance_id":  "inst-1",
+				"execution_id": "exec-1",
+				"workflow":     "proposal_lifecycle",
+			},
+		)
+		require.NoError(t, err)
+
+		request, ok := resolved["request"].(map[string]any)
+		require.True(t, ok)
+		process, ok := request["process"].(map[string]any)
+		require.True(t, ok)
+		require.Equal(t, "inst-1", process["instance_id"])
+		require.Equal(t, "exec-1", process["execution_id"])
+		require.Equal(t, "proposal_lifecycle", process["workflow"])
+		require.Equal(t, "0x5e", process["pinned"])
 	})
 
 	t.Run("resolve signal send templating", func(t *testing.T) {

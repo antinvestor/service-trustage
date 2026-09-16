@@ -26,6 +26,16 @@ import (
 func TestAdapterFixtures_ValidateAll(t *testing.T) {
 	registry := connector.NewRegistry()
 	client := &http.Client{}
+
+	connectCall, connectErr := adapters.NewConnectCallAdapter(adapters.ConnectTarget{
+		Service: "finance.v1.GovernanceService",
+		BaseURL: "https://finance.example.com",
+		Client:  client,
+	})
+	if connectErr != nil {
+		t.Fatalf("NewConnectCallAdapter: %v", connectErr)
+	}
+
 	adapters := []connector.Adapter{
 		adapters.NewWebhookAdapter(client),
 		adapters.NewHTTPAdapter(client),
@@ -38,6 +48,7 @@ func TestAdapterFixtures_ValidateAll(t *testing.T) {
 		adapters.NewFormValidateAdapter(),
 		adapters.NewApprovalRequestAdapter(client),
 		adapters.NewAIChatAdapter(),
+		connectCall,
 	}
 
 	for _, a := range adapters {

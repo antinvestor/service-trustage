@@ -861,6 +861,13 @@ func (e *stateEngine) commitError(
 		}
 	}
 
+	// Retries are exhausted or the class is not retryable. If the step declares
+	// an on_failure target the fault becomes a transition the contract handles
+	// itself; only an undeclared fault kills the execution.
+	if handled, transitionErr := e.commitFailureTransition(ctx, req, exec, instance); handled {
+		return transitionErr
+	}
+
 	status := models.ExecStatusFatal
 	if req.Error.Class == "timeout" {
 		status = models.ExecStatusTimedOut

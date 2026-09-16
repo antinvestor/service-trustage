@@ -107,9 +107,28 @@ type Config struct {
 	CleanupIntervalHours      int `env:"CLEANUP_INTERVAL_HOURS"       envDefault:"6"`
 	RetentionDays             int `env:"RETENTION_DAYS"               envDefault:"90"`
 	WorkflowRowRetentionHours int `env:"WORKFLOW_ROW_RETENTION_HOURS" envDefault:"720"`
+	// Terminal workflow instances. 0 disables the global sweep (instances are
+	// kept indefinitely); a tenant may still opt in through a retention
+	// override. GFOS keeps process runs 400 days = 9600 hours (D-Q7).
+	InstanceRetentionHours int `env:"INSTANCE_RETENTION_HOURS" envDefault:"0"`
 
 	// Adapter HTTP timeout — used by connector adapters making outbound HTTP calls.
 	AdapterHTTPTimeoutSeconds int `env:"ADAPTER_HTTP_TIMEOUT_SECONDS" envDefault:"30"`
+
+	// connect.call targets. Comma separated "<fully.qualified.Service>=<base url>"
+	// pairs, e.g.
+	//   "finance.v1.GovernanceService=https://finance.internal,finance.v1.SavingsService=https://finance.internal".
+	// Only a service listed here may be named by a workflow's connect.call step.
+	ConnectCallTargets string `env:"CONNECT_CALL_TARGETS" envDefault:""`
+	// Per-client timeout for a connect.call, set on the client at construction.
+	ConnectCallTimeoutSeconds int `env:"CONNECT_CALL_TIMEOUT_SECONDS" envDefault:"30"`
+	// SPIFFE workload API path used to obtain the engine's identity for
+	// connect.call. Empty falls back to the service's default HTTP client.
+	ConnectCallWorkloadAPITargetPath string `env:"CONNECT_CALL_WORKLOAD_API_TARGET_PATH" envDefault:""`
+
+	// Per-tenant retention overrides (see RetentionDays / WorkflowRowRetentionHours
+	// for the global defaults) are stored in tenant_retention_policies and applied
+	// by the cleanup scheduler.
 
 	// NATS consumer back-pressure — caps the number of in-flight unacked messages
 	// per subscriber. Upper bound on goroutines a slow downstream can pin. Must

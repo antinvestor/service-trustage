@@ -26,6 +26,7 @@ import (
 	"connectrpc.com/connect"
 	"github.com/antinvestor/common/v2/permissions"
 	"github.com/pitabwire/frame/v2"
+	frameclient "github.com/pitabwire/frame/v2/client"
 	"github.com/pitabwire/frame/v2/config"
 	"github.com/pitabwire/frame/v2/datastore"
 	"github.com/pitabwire/frame/v2/datastore/pool"
@@ -153,7 +154,7 @@ func main() { //nolint:funlen,gocyclo,gocognit,cyclop // main wires roles, queue
 	scheduleRepo := repository.NewScheduleRepository(dbPool)
 
 	httpClient := svc.HTTPClientManager().Client(ctx)
-	registry := setupConnectorRegistry(httpClient)
+	registry := setupConnectorRegistry(ctx, httpClient, &cfg)
 
 	rawCache, cacheErr := appcache.SetupCache(cfg.ValkeyCacheURL, cfg.CacheRequireValkey)
 	if cacheErr != nil {
@@ -280,6 +281,7 @@ func main() { //nolint:funlen,gocyclo,gocognit,cyclop // main wires roles, queue
 		cronSched = schedulers.NewCronScheduler(schedulerScheduleRepo, &cfg, metrics)
 		cleanupSched = schedulers.NewCleanupScheduler(eventLogRepo, auditRepo, &cfg,
 			schedulers.WithWorkflowRowRepos(execRepo, timerRepo, signalWaitRepo),
+			schedulers.WithTenantRetention(instanceRepo, repository.NewTenantRetentionRepository(dbPool)),
 		)
 	}
 
@@ -376,8 +378,15 @@ func main() { //nolint:funlen,gocyclo,gocognit,cyclop // main wires roles, queue
 		eventPath, eventHandler := eventv1connect.NewEventServiceHandler(
 			eventServer, connect.WithInterceptors(defaultInterceptorList...),
 		)
+		// Operator actions on a run (retry, resume, cancel) are human actions and
+		// are recorded best-effort (GFOS_ARCHITECTURE §10.4).
+		runtimeInterceptors := append(
+			append([]connect.Interceptor{}, defaultInterceptorList...),
+			handlers.NewOperatorAuditInterceptor(auditRepo),
+		)
+
 		runtimePath, runtimeHandler := runtimev1connect.NewRuntimeServiceHandler(
-			runtimeServer, connect.WithInterceptors(defaultInterceptorList...),
+			runtimeServer, connect.WithInterceptors(runtimeInterceptors...),
 		)
 		signalPath, signalHandler := signalv1connect.NewSignalServiceHandler(
 			signalServer, connect.WithInterceptors(defaultInterceptorList...),
@@ -541,7 +550,11 @@ func multiPermissionPublisher(
 	}
 }
 
-func setupConnectorRegistry(httpClient *http.Client) *connector.Registry {
+func setupConnectorRegistry(
+	ctx context.Context,
+	httpClient *http.Client,
+	cfg *appconfig.Config,
+) *connector.Registry {
 	registry := connector.NewRegistry()
 
 	allAdapters := []connector.Adapter{
@@ -558,6 +571,10 @@ func setupConnectorRegistry(httpClient *http.Client) *connector.Registry {
 		adapters.NewAIChatAdapter(),
 	}
 
+	if connectCall := setupConnectCallAdapter(ctx, httpClient, cfg); connectCall != nil {
+		allAdapters = append(allAdapters, connectCall)
+	}
+
 	for _, a := range allAdapters {
 		if regErr := registry.Register(a); regErr != nil {
 			panic("failed to register adapter: " + regErr.Error())
@@ -565,4 +582,51 @@ func setupConnectorRegistry(httpClient *http.Client) *connector.Registry {
 	}
 
 	return registry
+}
+
+// setupConnectCallAdapter wires the process-layer connector (GFOS §10.3). It is
+// registered only when targets are configured; a deployment without process
+// commands keeps the adapter absent, and a contract naming it fails fast with
+// "connector not found" rather than calling an unknown endpoint.
+func setupConnectCallAdapter(
+	ctx context.Context,
+	httpClient *http.Client,
+	cfg *appconfig.Config,
+) connector.Adapter {
+	log := util.Log(ctx)
+
+	specs := appconfig.ParseConnectCallTargets(cfg.ConnectCallTargets)
+	if len(specs) == 0 {
+		return nil
+	}
+
+	client := httpClient
+	if cfg.ConnectCallWorkloadAPITargetPath != "" {
+		client = frameclient.NewHTTPClient(
+			ctx,
+			frameclient.WithHTTPWorkloadAPITargetPath(cfg.ConnectCallWorkloadAPITargetPath),
+		)
+	}
+
+	timeout := time.Duration(cfg.ConnectCallTimeoutSeconds) * time.Second
+	targets := make([]adapters.ConnectTarget, 0, len(specs))
+
+	for _, spec := range specs {
+		targets = append(targets, adapters.ConnectTarget{
+			Service: spec.Service,
+			BaseURL: spec.BaseURL,
+			Client:  client,
+			Timeout: timeout,
+		})
+	}
+
+	adapter, err := adapters.NewConnectCallAdapter(targets...)
+	if err != nil {
+		log.WithError(err).Fatal("connect.call adapter configuration is invalid")
+		return nil
+	}
+
+	log.Info("connect.call adapter enabled", "targets", adapter.Targets(), "timeout", timeout)
+
+	return adapter
 }

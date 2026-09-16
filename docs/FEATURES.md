@@ -1208,7 +1208,24 @@ All configuration via environment variables:
 |----------|---------|-------------|
 | `DEFAULT_EXECUTION_TIMEOUT_SECONDS` | 300 | Max execution time (5 min) |
 | `EVENT_INGEST_RATE_LIMIT` | 100 | Events per minute per tenant |
-| `RETENTION_DAYS` | 90 | Audit/event retention |
+| `RETENTION_DAYS` | 90 | Audit/event (timeline) retention, global default |
+| `INSTANCE_RETENTION_HOURS` | 0 | Terminal instance retention; 0 keeps instances indefinitely |
+
+### Process layer (connect.call)
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `CONNECT_CALL_TARGETS` | *(empty)* | `service=base_url` pairs a workflow may call; empty leaves the adapter unregistered |
+| `CONNECT_CALL_TIMEOUT_SECONDS` | 30 | Per-client timeout for a process command |
+| `CONNECT_CALL_WORKLOAD_API_TARGET_PATH` | *(empty)* | SPIFFE workload API path for the calling identity |
+
+### Per-tenant retention overrides
+
+`tenant_retention_policies` overrides the global defaults for one tenant
+(`instance_retention_hours`, `timeline_retention_hours`; 0 means "inherit the
+global default"). The cleanup scheduler sweeps each overriding tenant with its
+own cutoff and excludes those tenants from the global pass, so a tenant that
+keeps process runs far longer than the deployment default is never reaped early.
+Running instances are never reaped.
 
 ### Queue (NATS JetStream)
 | Variable | Description |

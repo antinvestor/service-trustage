@@ -105,6 +105,23 @@ var AdapterFixtures = map[string]AdapterFixture{
 		},
 		Config: map[string]any{},
 	},
+	"connect.call": {
+		Input: map[string]any{
+			"service": "finance.v1.GovernanceService",
+			"rpc":     "AdvanceProposal",
+			"request": map[string]any{
+				"process": map[string]any{
+					"instance_id":          "{{ metadata.instance_id }}",
+					"execution_id":         "{{ metadata.execution_id }}",
+					"workflow":             "proposal_lifecycle",
+					"constitution_hash":    "{{ payload.constitution_hash }}",
+					"security_policy_hash": "{{ payload.security_policy_hash }}",
+				},
+				"proposal_id": "{{ payload.proposal_id }}",
+			},
+		},
+		Config: map[string]any{},
+	},
 	"log.entry": {
 		Input: map[string]any{
 			"level":   "info",

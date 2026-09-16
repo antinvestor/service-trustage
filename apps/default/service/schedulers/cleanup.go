@@ -22,6 +22,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 
 	"github.com/antinvestor/service-trustage/apps/default/config"
+	"github.com/antinvestor/service-trustage/apps/default/service/models"
 	"github.com/antinvestor/service-trustage/apps/default/service/repository"
 	"github.com/antinvestor/service-trustage/pkg/telemetry"
 )
@@ -29,17 +30,20 @@ import (
 const (
 	cleanupSpanName = "scheduler.cleanup"
 	cleanupBatch    = 1000
+	hoursPerDay     = 24
 )
 
 // CleanupScheduler purges old published events, audit events, and terminal
 // workflow execution rows to prevent unbounded table growth.
 type CleanupScheduler struct {
-	eventRepo  repository.EventLogRepository
-	auditRepo  repository.AuditEventRepository
-	execRepo   repository.WorkflowExecutionRepository
-	timerRepo  repository.WorkflowTimerRepository
-	signalRepo repository.WorkflowSignalWaitRepository
-	cfg        *config.Config
+	eventRepo     repository.EventLogRepository
+	auditRepo     repository.AuditEventRepository
+	execRepo      repository.WorkflowExecutionRepository
+	timerRepo     repository.WorkflowTimerRepository
+	signalRepo    repository.WorkflowSignalWaitRepository
+	instanceRepo  repository.WorkflowInstanceRepository
+	retentionRepo repository.TenantRetentionRepository
+	cfg           *config.Config
 }
 
 // NewCleanupScheduler creates a new CleanupScheduler.
@@ -65,6 +69,20 @@ func NewCleanupScheduler(
 // CleanupSchedulerOption allows optional workflow-row repos to be wired in.
 type CleanupSchedulerOption func(*CleanupScheduler)
 
+// WithTenantRetention enables per-tenant retention overrides for instances and
+// timeline entries (GFOS_ARCHITECTURE D-Q7: a tenant may keep process runs far
+// longer than the deployment default). Without it the global default applies to
+// every tenant, which is the pre-existing behaviour.
+func WithTenantRetention(
+	instanceRepo repository.WorkflowInstanceRepository,
+	retentionRepo repository.TenantRetentionRepository,
+) CleanupSchedulerOption {
+	return func(s *CleanupScheduler) {
+		s.instanceRepo = instanceRepo
+		s.retentionRepo = retentionRepo
+	}
+}
+
 // WithWorkflowRowRepos enables retention sweeps for terminal execution, timer,
 // and signal-wait rows. Pass all three repos together.
 func WithWorkflowRowRepos(
@@ -86,7 +104,6 @@ func (s *CleanupScheduler) RunOnce(ctx context.Context) int64 {
 
 	log := util.Log(ctx)
 
-	const hoursPerDay = 24
 	cutoff := time.Now().Add(-time.Duration(s.cfg.RetentionDays) * hoursPerDay * time.Hour)
 	var totalDeleted int64
 
@@ -98,13 +115,9 @@ func (s *CleanupScheduler) RunOnce(ctx context.Context) int64 {
 		totalDeleted += eventDeleted
 	}
 
-	// Delete old audit events.
-	auditDeleted, err := s.auditRepo.DeleteBefore(ctx, cutoff, cleanupBatch)
-	if err != nil {
-		log.WithError(err).Error("cleanup scheduler: delete old audit events failed")
-	} else {
-		totalDeleted += auditDeleted
-	}
+	// Delete old timeline (audit) entries and terminal instances, honouring any
+	// per-tenant retention override.
+	totalDeleted += s.deleteRetainedRows(ctx)
 
 	// Delete old terminal workflow rows when optional repos are wired in.
 	totalDeleted += s.deleteWorkflowRows(ctx)
@@ -155,4 +168,131 @@ func (s *CleanupScheduler) deleteWorkflowRows(ctx context.Context) int64 {
 	}
 
 	return deleted
+}
+
+// deleteRetainedRows reaps timeline entries and terminal instances.
+//
+// Retention is resolved per tenant: tenants with an override are swept with
+// their own cutoff, and the global pass excludes them, so a tenant that keeps
+// runs for 400 days (GFOS_ARCHITECTURE D-Q7) is never cut short by a shorter
+// deployment default.
+func (s *CleanupScheduler) deleteRetainedRows(ctx context.Context) int64 {
+	log := util.Log(ctx)
+
+	globalTimelineHours := s.cfg.RetentionDays * hoursPerDay
+	globalInstanceHours := s.cfg.InstanceRetentionHours
+
+	overrides := s.retentionOverrides(ctx)
+	overriddenTenants := make([]string, 0, len(overrides))
+
+	for _, policy := range overrides {
+		overriddenTenants = append(overriddenTenants, policy.TenantID)
+	}
+
+	var deleted int64
+
+	// Global pass, excluding every tenant that decides for itself.
+	deleted += s.sweepTimeline(ctx, repository.RetentionSweep{
+		Before:           cutoffFromHours(globalTimelineHours),
+		Limit:            cleanupBatch,
+		ExcludeTenantIDs: overriddenTenants,
+	}, globalTimelineHours)
+
+	deleted += s.sweepInstances(ctx, repository.RetentionSweep{
+		Before:           cutoffFromHours(globalInstanceHours),
+		Limit:            cleanupBatch,
+		ExcludeTenantIDs: overriddenTenants,
+	}, globalInstanceHours)
+
+	for _, policy := range overrides {
+		timelineHours := policy.TimelineRetention(globalTimelineHours)
+		instanceHours := policy.InstanceRetention(globalInstanceHours)
+
+		deleted += s.sweepTimeline(ctx, repository.RetentionSweep{
+			Before:   cutoffFromHours(timelineHours),
+			Limit:    cleanupBatch,
+			TenantID: policy.TenantID,
+		}, timelineHours)
+
+		deleted += s.sweepInstances(ctx, repository.RetentionSweep{
+			Before:   cutoffFromHours(instanceHours),
+			Limit:    cleanupBatch,
+			TenantID: policy.TenantID,
+		}, instanceHours)
+
+		log.Debug("cleanup scheduler: tenant retention applied",
+			"tenant_id", policy.TenantID,
+			"timeline_retention_hours", timelineHours,
+			"instance_retention_hours", instanceHours,
+		)
+	}
+
+	return deleted
+}
+
+// retentionOverrides loads the per-tenant policies. A read failure degrades to
+// "no overrides", which is the conservative choice for the global pass only
+// because a failed read also leaves overriddenTenants empty — so operators see
+// the error and no tenant is swept with someone else's cutoff.
+func (s *CleanupScheduler) retentionOverrides(
+	ctx context.Context,
+) []*models.TenantRetentionPolicy {
+	if s.retentionRepo == nil {
+		return nil
+	}
+
+	policies, err := s.retentionRepo.ListAll(ctx)
+	if err != nil {
+		util.Log(ctx).WithError(err).Error("cleanup scheduler: load tenant retention policies failed")
+
+		return nil
+	}
+
+	return policies
+}
+
+func (s *CleanupScheduler) sweepTimeline(
+	ctx context.Context,
+	sweep repository.RetentionSweep,
+	hours int,
+) int64 {
+	if hours <= 0 || s.auditRepo == nil {
+		return 0
+	}
+
+	deleted, err := s.auditRepo.DeleteTimelineBefore(ctx, sweep)
+	if err != nil {
+		util.Log(ctx).WithError(err).Error("cleanup scheduler: delete timeline entries failed",
+			"tenant_id", sweep.TenantID)
+
+		return 0
+	}
+
+	return deleted
+}
+
+func (s *CleanupScheduler) sweepInstances(
+	ctx context.Context,
+	sweep repository.RetentionSweep,
+	hours int,
+) int64 {
+	// Instance retention is opt-in: zero hours keeps instances forever, which is
+	// what a deployment without an explicit policy expects.
+	if hours <= 0 || s.instanceRepo == nil {
+		return 0
+	}
+
+	deleted, err := s.instanceRepo.DeleteTerminalBefore(ctx, sweep)
+	if err != nil {
+		util.Log(ctx).WithError(err).Error("cleanup scheduler: delete terminal instances failed",
+			"tenant_id", sweep.TenantID)
+
+		return 0
+	}
+
+	return deleted
+}
+
+func cutoffFromHours(hours int) time.Time {
+	return time.Now().UTC().Add(-time.Duration(hours) * time.Hour)
 }

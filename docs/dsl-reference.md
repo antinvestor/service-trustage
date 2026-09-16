@@ -141,9 +141,30 @@ Calls an external system through a registered connector adapter.
 
 **Template syntax:** `{{ expression }}` resolves against available variables:
 - `{{ payload.field }}` -- Event payload
-- `{{ metadata.field }}` -- Event metadata
+- `{{ metadata.field }}` -- Execution metadata supplied by the engine:
+  `instance_id`, `execution_id`, `workflow`, `state`, `tenant_id`. These are the
+  engine's own values; a workflow cannot set them.
 - `{{ vars.step_output.field }}` -- Previous step output
 - `{{ env.field }}` -- Workflow config values
+
+#### `connect.call` steps
+
+A `call` step whose action is `connect.call` invokes a unary Connect RPC on a
+service this deployment has configured (see `docs/ADAPTERS.md`). Such a step is
+validated more strictly, because a malformed process command is only discovered
+mid-instance otherwise:
+
+- `input.service` must be a fully qualified proto service name and `input.rpc`
+  must be present;
+- `input.request.process` must carry `instance_id` = `{{ metadata.instance_id }}`,
+  `execution_id` = `{{ metadata.execution_id }}` and a non-empty `workflow`;
+- `input.request.process.constitution_hash` and `security_policy_hash` must
+  forward values pinned in the payload, never literals;
+- the step must declare `on_failure`, so a failed process command becomes a
+  transition the contract handles rather than a dead instance.
+
+`dsl.ValidateWithOptions` additionally rejects a target the deployment has not
+configured, when the caller supplies the configured target list.
 
 ### `delay` -- Durable Wait
 
@@ -383,12 +404,19 @@ CEL (Common Expression Language) is used in `if` conditions, `foreach` items, `d
 
 ### Custom Functions
 
-| Function | Example | Description |
-|----------|---------|-------------|
-| `has()` | `has(payload, "email")` | Check if map has key |
-| `default()` | `default(payload.name, "Unknown")` | Fallback for missing values |
-| `len()` | `len(payload.items)` | List or string length |
-| `format_time()` | `format_time(now, "2006-01-02")` | Format timestamp |
+The expression environment declares **no custom functions**. Use CEL's own
+macros and operators:
+
+| Instead of | Write |
+|------------|-------|
+| `has(payload, "email")` | `has(payload.email)` (CEL's native macro) |
+| `default(payload.name, "Unknown")` | `has(payload.name) ? payload.name : "Unknown"` |
+| `len(payload.items)` | `size(payload.items)` |
+| `format_time(now, "2006-01-02")` | compute in a `data.transform` step |
+
+Expressions are also subject to a cost budget (10 000), which rejects string
+concatenation over `payload`-derived values; build durations with integer epoch
+arithmetic, e.g. `timestamp(int(now) + int(payload.window_seconds))`.
 
 ### Expression Examples
 
@@ -540,6 +568,8 @@ Before a workflow definition is stored, the validator checks:
 6. **Expression validity**: All CEL expressions compile without error
 7. **Template validity**: All `{{ }}` references resolve against declared input and known output_vars
 8. **Timeout consistency**: Step timeouts do not exceed workflow timeout
+9. **Process commands**: every `connect.call` step names a target and carries a
+   complete process context with an `on_failure` branch (see above)
 
 Validation errors are returned with the step ID and a human-readable message.
 

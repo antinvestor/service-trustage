@@ -142,7 +142,9 @@ func (w *ExecutionWorker) executeCallStep(
 	}
 
 	// Build connector input from mapping or static definition.
-	connectorInput, err := resolveStepInput(step.Call.Input, cmd.InputPayload)
+	execMeta := executionMetadata(ctx, cmd)
+
+	connectorInput, err := resolveStepInput(step.Call.Input, cmd.InputPayload, execMeta)
 	if err != nil {
 		w.commitError(ctx, cmd, "fatal", "input_resolution_failed", err.Error())
 		return nil
@@ -154,13 +156,8 @@ func (w *ExecutionWorker) executeCallStep(
 	idempotencyKey := fmt.Sprintf("%s:%d", cmd.ExecutionID, cmd.Attempt)
 
 	execReq := &connector.ExecuteRequest{
-		Input: connectorInput,
-		Metadata: map[string]string{
-			"execution_id": cmd.ExecutionID,
-			"instance_id":  cmd.InstanceID,
-			"tenant_id":    tenantIDFromContext(ctx),
-			"state":        cmd.State,
-		},
+		Input:          connectorInput,
+		Metadata:       execMeta,
 		IdempotencyKey: idempotencyKey,
 	}
 
@@ -454,11 +451,31 @@ func resolveDelayFireAt(step *dsl.StepSpec, inputPayload json.RawMessage) (time.
 	}
 }
 
-func resolveStepInput(stepInput map[string]any, inputPayload json.RawMessage) (map[string]any, error) {
+// executionMetadata is the engine's own view of the execution. It is the only
+// source a connector may use for the identity of the run: workflow payload is
+// contract-supplied and must never decide which instance a process command
+// claims to belong to (GFOS_ARCHITECTURE §10.3).
+func executionMetadata(ctx context.Context, cmd *business.ExecutionCommand) map[string]string {
+	return map[string]string{
+		"execution_id": cmd.ExecutionID,
+		"instance_id":  cmd.InstanceID,
+		"tenant_id":    tenantIDFromContext(ctx),
+		"state":        cmd.State,
+		"workflow":     cmd.Workflow,
+	}
+}
+
+func resolveStepInput(
+	stepInput map[string]any,
+	inputPayload json.RawMessage,
+	metadata map[string]string,
+) (map[string]any, error) {
 	payloadMap, err := payloadVars(inputPayload)
 	if err != nil {
 		return nil, err
 	}
+
+	payloadMap["metadata"] = metadataVars(metadata)
 
 	if len(stepInput) == 0 {
 		payload, ok := payloadMap["payload"].(map[string]any)
@@ -513,6 +530,16 @@ func resolveSignalSend(
 	return targetInstanceID, payload, nil
 }
 
+// metadataVars exposes execution metadata to {{ metadata.* }} templates.
+func metadataVars(metadata map[string]string) map[string]any {
+	vars := make(map[string]any, len(metadata))
+	for k, v := range metadata {
+		vars[k] = v
+	}
+
+	return vars
+}
+
 func payloadVars(inputPayload json.RawMessage) (map[string]any, error) {
 	payload := map[string]any{}
 	if len(inputPayload) > 0 {
@@ -524,6 +551,7 @@ func payloadVars(inputPayload json.RawMessage) (map[string]any, error) {
 	vars := map[string]any{
 		"payload": payload,
 	}
+
 	for key, value := range payload {
 		vars[key] = value
 	}

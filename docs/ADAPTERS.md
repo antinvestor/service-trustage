@@ -19,6 +19,7 @@ Connector adapters are the integration layer between trustage workflows and exte
   - [`payment.verify` — Verify Payment](#paymentverify--verify-payment)
   - [`data.transform` — Transform Data](#datatransform--transform-data)
   - [`log.entry` — Audit Log Entry](#logentry--audit-log-entry)
+  - [`connect.call` — Connect RPC Call](#connectcall--connect-rpc-call)
   - [`form.validate` — Validate Form Data](#formvalidate--validate-form-data)
   - [`approval.request` — Request Human Approval](#approvalrequest--request-human-approval)
   - [`ai.chat` — AI Chat (LLM)](#aichat--ai-chat-llm)
@@ -78,6 +79,7 @@ Execution Flow:
 | `connector/adapters/apipost.go` | Shared helper for API POST calls |
 | `connector/adapters/urlvalidation.go` | SSRF protection (URL + IP validation) |
 | `connector/adapters/ai_chat.go` | AI Chat (LLM) adapter via OpenAI SDK |
+| `connector/adapters/connect_call.go` | Connect RPC process-command adapter |
 
 ### Adapter Categories
 
@@ -89,6 +91,7 @@ Execution Flow:
 | **Computation** | `data.transform`, `log.entry`, `form.validate` | No | Pure in-memory, no I/O |
 | **Human-in-the-loop** | `approval.request` | Yes | Sends approval request via API |
 | **AI** | `ai.chat` | No | Calls LLM provider APIs via OpenAI-compatible SDK |
+| **Process** | `connect.call` | Yes | Calls a configured service's Connect RPC with the engine's workload identity |
 
 ---
 
@@ -826,6 +829,110 @@ steps:
         customer_id: "{{ payload.customer_id }}"
         amount: "{{ payload.amount }}"
         currency: "{{ payload.currency }}"
+```
+
+---
+
+### `connect.call` — Connect RPC Call
+
+**Type:** `connect.call`
+**Display Name:** Connect RPC Call
+**Category:** Process
+**Requires HTTP Client:** Yes (the engine's workload identity)
+**Source:** `connector/adapters/connect_call.go`
+
+Invokes a unary Connect RPC on a service configured for this deployment, using
+the JSON codec. It is the process-layer connector: trustage owns process *time*
+and calls the owning service's process-command RPCs, which own domain
+*validity*. A fault here delays or stalls a process; it never makes the callee
+accept an invalid transition.
+
+#### Configuration (operator, not workflow)
+
+Targets are wired at start-up from `CONNECT_CALL_TARGETS`
+(`<fully.qualified.Service>=<base url>`, comma separated). A workflow may only
+name a service that appears there, which is why this adapter does not run the
+generic SSRF guard: the destination is operator configuration, and the guard
+would block the in-cluster and mesh addresses these calls legitimately use.
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `CONNECT_CALL_TARGETS` | *(empty)* | `service=base_url` pairs. Empty leaves the adapter unregistered. |
+| `CONNECT_CALL_TIMEOUT_SECONDS` | `30` | Per-client timeout, set on the client at construction. |
+| `CONNECT_CALL_WORKLOAD_API_TARGET_PATH` | *(empty)* | SPIFFE workload API path for the calling identity; empty uses the service's default HTTP client. |
+
+#### Input Schema
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `service` | string | Yes | Fully qualified proto service name, e.g. `finance.v1.GovernanceService` |
+| `rpc` | string | Yes | Unary method name |
+| `request` | object | Yes | Request message as JSON; must contain `process` |
+| `request.process` | object | Yes | Process context: `instance_id`, `execution_id`, `workflow`, plus any hashes the contract pinned at instance start |
+
+`request.process.instance_id` and `request.process.execution_id` are written
+from the engine's execution metadata on every call. A contract declares them as
+`{{ metadata.instance_id }}` / `{{ metadata.execution_id }}` and cannot forge
+them: whatever the template resolves to is overwritten before the call.
+
+#### Output Schema
+
+The RPC response as a JSON object, with keys normalised to proto field names
+(`next_period`, not `nextPeriod`), so a transition can read
+`output.proposal.state`. Keys that are not lowerCamelCase identifiers — map
+keys, `Struct` payloads — are left untouched.
+
+#### Error Classification
+
+| Connect code / condition | Class | Code | Retried by the adapter |
+|--------------------------|-------|------|------------------------|
+| transport failure | `external_dependency` | `TRANSPORT_ERROR` | yes |
+| `unavailable` | `external_dependency` | `UNAVAILABLE` | yes |
+| `resource_exhausted` | `retryable` | `RESOURCE_EXHAUSTED` | yes |
+| client timeout / `deadline_exceeded` | `external_dependency` | `DEADLINE_EXCEEDED` | no |
+| every other code (`failed_precondition`, `permission_denied`, `invalid_argument`, `internal`, …) | `fatal` | upper-cased code | no |
+
+Only outcomes that mean "the callee did not process this" are repeated by the
+adapter; a refusal is handed straight back. Every attempt carries the same
+execution id and `Idempotency-Key` (`<execution_id>:<attempt>`), so a retry or a
+queue re-delivery is a duplicate the callee can recognise.
+
+A classified failure reaches the workflow as the step's `on_failure`
+transition, so a contract branches to its own recording state instead of the
+instance dying. `on_failure` is mandatory on a `connect.call` step and is
+enforced at parse time.
+
+#### Example Workflow Step
+
+```json
+{
+  "id": "created_open",
+  "type": "call",
+  "call": {
+    "action": "connect.call",
+    "input": {
+      "service": "finance.v1.GovernanceService",
+      "rpc": "AdvanceProposal",
+      "request": {
+        "process": {
+          "instance_id": "{{ metadata.instance_id }}",
+          "execution_id": "{{ metadata.execution_id }}",
+          "workflow": "proposal_lifecycle",
+          "constitution_hash": "{{ payload.constitution_hash }}",
+          "security_policy_hash": "{{ payload.security_policy_hash }}"
+        },
+        "proposal_id": "{{ payload.proposal_id }}"
+      }
+    },
+    "output_var": "opened"
+  },
+  "retry": {"max_attempts": 3, "initial_interval": "5s", "backoff_coefficient": 2.0, "max_interval": "1m"},
+  "on_success": [
+    {"condition": "output.proposal.state == 'PROPOSAL_STATE_OPEN'", "target": "open"},
+    {"condition": "", "target": "halted"}
+  ],
+  "on_failure": "stalled"
+}
 ```
 
 ---

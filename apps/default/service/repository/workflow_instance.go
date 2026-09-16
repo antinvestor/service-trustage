@@ -24,6 +24,7 @@ import (
 	"github.com/pitabwire/frame/v2/datastore"
 	"github.com/pitabwire/frame/v2/datastore/pool"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/antinvestor/service-trustage/apps/default/service/models"
 )
@@ -48,6 +49,9 @@ type WorkflowInstanceRepository interface {
 		newState string,
 	) error
 	UpdateStatus(ctx context.Context, instanceID string, status models.WorkflowInstanceStatus) error
+	// DeleteTerminalBefore soft-deletes terminal instances matching the sweep.
+	// Running instances are never reaped, whatever the retention says.
+	DeleteTerminalBefore(ctx context.Context, sweep RetentionSweep) (int64, error)
 }
 
 type WorkflowInstanceListFilter struct {
@@ -274,4 +278,41 @@ func (r *workflowInstanceRepository) UpdateStatus(
 	}
 
 	return nil
+}
+
+// DeleteTerminalBefore soft-deletes terminal instances older than the sweep's
+// cutoff. A tenant with its own retention (RetentionSweep.TenantID) is reaped
+// on its own schedule; the global pass excludes those tenants so a longer
+// tenant retention is never cut short by the deployment default.
+func (r *workflowInstanceRepository) DeleteTerminalBefore(
+	ctx context.Context,
+	sweep RetentionSweep,
+) (int64, error) {
+	db := r.BaseRepository.Pool().DB(ctx, false)
+
+	var ids []string
+
+	selectResult := sweep.apply(db.Model(&models.WorkflowInstance{})).
+		Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).
+		Where("status IN ?", []string{
+			string(models.InstanceStatusCompleted),
+			string(models.InstanceStatusFailed),
+			string(models.InstanceStatusCancelled),
+		}).
+		Where("COALESCE(finished_at, created_at) < ? AND deleted_at IS NULL", sweep.Before).
+		Limit(sweep.limit()).
+		Pluck("id", &ids)
+	if selectResult.Error != nil {
+		return 0, fmt.Errorf("select terminal instances for delete: %w", selectResult.Error)
+	}
+
+	if len(ids) == 0 {
+		return 0, nil
+	}
+
+	if err := r.BaseRepository.DeleteBatch(ctx, ids); err != nil {
+		return 0, fmt.Errorf("delete terminal instances: %w", err)
+	}
+
+	return int64(len(ids)), nil
 }
