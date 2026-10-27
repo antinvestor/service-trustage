@@ -52,6 +52,7 @@ func Migrate(ctx context.Context, manager datastore.Manager) error {
 		&models.ConnectorConfig{},
 		&models.ConnectorCredential{},
 		&models.ScheduleDefinition{},
+		&models.ConnectRoute{},
 	)
 	if err != nil {
 		return fmt.Errorf("auto-migrate database schema: %w", err)
@@ -173,6 +174,10 @@ func migrationIndexes() []migrationIndex {
 		{
 			Model: &scheduleDefinitionIndexModel{},
 			Names: []string{"idx_sd_tenant", "idx_sd_due", "idx_sd_workflow_unique"},
+		},
+		{
+			Model: &connectRouteIndexModel{},
+			Names: []string{"idx_cr_prefix_unique"},
 		},
 	}
 }
@@ -319,6 +324,12 @@ type signalRouteIndexModel struct {
 }
 
 func (signalRouteIndexModel) TableName() string { return "signal_routes" }
+
+type connectRouteIndexModel struct {
+	Prefix string `gorm:"column:prefix;index:idx_cr_prefix_unique,unique,where:deleted_at IS NULL"`
+}
+
+func (connectRouteIndexModel) TableName() string { return "connect_routes" }
 
 type scheduleDefinitionIndexModel struct {
 	TenantID        string    `gorm:"column:tenant_id;index:idx_sd_tenant,priority:1;index:idx_sd_workflow_unique,unique,where:deleted_at IS NULL,priority:1"`

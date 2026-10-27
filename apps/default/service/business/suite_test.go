@@ -55,6 +55,7 @@ var businessTruncateTables = []string{ //nolint:gochecknoglobals // shared test 
 	"schedule_definitions",
 	"connector_configs",
 	"connector_credentials",
+	"connect_routes",
 }
 
 type BusinessSuite struct {
@@ -125,7 +126,12 @@ func (s *BusinessSuite) SetupSuite() {
 		&models.ScheduleDefinition{},
 		&models.ConnectorConfig{},
 		&models.ConnectorCredential{},
+		&models.ConnectRoute{},
 	))
+	s.Require().NoError(db.Exec(
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_cr_prefix_unique
+		 ON connect_routes (prefix) WHERE deleted_at IS NULL`,
+	).Error)
 	s.Require().NoError(db.Exec(
 		`CREATE UNIQUE INDEX IF NOT EXISTS uniq_workflow_state_schema
 		 ON workflow_state_schemas (tenant_id, workflow_name, workflow_version, state, schema_type)`,

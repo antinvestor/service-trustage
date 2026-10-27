@@ -67,6 +67,12 @@ func connectErrorForBusiness(err error) error {
 	case errors.Is(err, business.ErrStaleExecution),
 		errors.Is(err, business.ErrInvalidToken):
 		return connect.NewError(connect.CodeAborted, err.Error()).WithCause(err)
+	case errors.Is(err, business.ErrConnectRouteInvalid):
+		return connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
+	case errors.Is(err, business.ErrConnectRouteForbidden):
+		return connect.NewError(connect.CodePermissionDenied, err.Error()).WithCause(err)
+	case errors.Is(err, business.ErrConnectRouteOperatorConflict):
+		return connect.NewError(connect.CodeFailedPrecondition, err.Error()).WithCause(err)
 	case errors.Is(err, business.ErrWorkflowAlreadyActive):
 		return connect.NewError(connect.CodeAlreadyExists, err.Error()).WithCause(err)
 	default:

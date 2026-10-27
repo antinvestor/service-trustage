@@ -91,6 +91,58 @@ func (WorkflowStatus) EnumDescriptor() ([]byte, []int) {
 	return file_v1_workflow_proto_rawDescGZIP(), []int{0}
 }
 
+// ConnectRouteSource says where a connect.call route comes from.
+type ConnectRouteSource int32
+
+const (
+	ConnectRouteSource_CONNECT_ROUTE_SOURCE_UNSPECIFIED ConnectRouteSource = 0
+	// Registered by a calling service through RegisterConnectRoute.
+	ConnectRouteSource_CONNECT_ROUTE_SOURCE_REGISTERED ConnectRouteSource = 1
+	// Configured by the operator in TRUSTAGE_CONNECT_ROUTES; takes precedence.
+	ConnectRouteSource_CONNECT_ROUTE_SOURCE_OPERATOR ConnectRouteSource = 2
+)
+
+// Enum value maps for ConnectRouteSource.
+var (
+	ConnectRouteSource_name = map[int32]string{
+		0: "CONNECT_ROUTE_SOURCE_UNSPECIFIED",
+		1: "CONNECT_ROUTE_SOURCE_REGISTERED",
+		2: "CONNECT_ROUTE_SOURCE_OPERATOR",
+	}
+	ConnectRouteSource_value = map[string]int32{
+		"CONNECT_ROUTE_SOURCE_UNSPECIFIED": 0,
+		"CONNECT_ROUTE_SOURCE_REGISTERED":  1,
+		"CONNECT_ROUTE_SOURCE_OPERATOR":    2,
+	}
+)
+
+func (x ConnectRouteSource) Enum() *ConnectRouteSource {
+	p := new(ConnectRouteSource)
+	*p = x
+	return p
+}
+
+func (x ConnectRouteSource) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (ConnectRouteSource) Descriptor() protoreflect.EnumDescriptor {
+	return file_v1_workflow_proto_enumTypes[1].Descriptor()
+}
+
+func (ConnectRouteSource) Type() protoreflect.EnumType {
+	return &file_v1_workflow_proto_enumTypes[1]
+}
+
+func (x ConnectRouteSource) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use ConnectRouteSource.Descriptor instead.
+func (ConnectRouteSource) EnumDescriptor() ([]byte, []int) {
+	return file_v1_workflow_proto_rawDescGZIP(), []int{1}
+}
+
 type WorkflowDefinition struct {
 	state           protoimpl.MessageState `protogen:"open.v1"`
 	Id              string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -803,6 +855,271 @@ func (x *ArchiveWorkflowResponse) GetWorkflow() *WorkflowDefinition {
 	return nil
 }
 
+// ConnectRoute maps a proto package prefix to the base URL that serves it.
+type ConnectRoute struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Proto package prefix ending in ".", e.g. "stawi.v1.".
+	Prefix string `protobuf:"bytes,1,opt,name=prefix,proto3" json:"prefix,omitempty"`
+	// Absolute http(s) URL of the serving host, e.g. "http://stawi.svc:80".
+	BaseUrl string `protobuf:"bytes,2,opt,name=base_url,json=baseUrl,proto3" json:"base_url,omitempty"`
+	// Subject of the service account that registered the route; empty for
+	// operator routes.
+	Owner         string                 `protobuf:"bytes,3,opt,name=owner,proto3" json:"owner,omitempty"`
+	Source        ConnectRouteSource     `protobuf:"varint,4,opt,name=source,proto3,enum=workflow.v1.ConnectRouteSource" json:"source,omitempty"`
+	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	UpdatedAt     *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ConnectRoute) Reset() {
+	*x = ConnectRoute{}
+	mi := &file_v1_workflow_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ConnectRoute) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ConnectRoute) ProtoMessage() {}
+
+func (x *ConnectRoute) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_workflow_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ConnectRoute.ProtoReflect.Descriptor instead.
+func (*ConnectRoute) Descriptor() ([]byte, []int) {
+	return file_v1_workflow_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *ConnectRoute) GetPrefix() string {
+	if x != nil {
+		return x.Prefix
+	}
+	return ""
+}
+
+func (x *ConnectRoute) GetBaseUrl() string {
+	if x != nil {
+		return x.BaseUrl
+	}
+	return ""
+}
+
+func (x *ConnectRoute) GetOwner() string {
+	if x != nil {
+		return x.Owner
+	}
+	return ""
+}
+
+func (x *ConnectRoute) GetSource() ConnectRouteSource {
+	if x != nil {
+		return x.Source
+	}
+	return ConnectRouteSource_CONNECT_ROUTE_SOURCE_UNSPECIFIED
+}
+
+func (x *ConnectRoute) GetCreatedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CreatedAt
+	}
+	return nil
+}
+
+func (x *ConnectRoute) GetUpdatedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.UpdatedAt
+	}
+	return nil
+}
+
+type RegisterConnectRouteRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Prefix        string                 `protobuf:"bytes,1,opt,name=prefix,proto3" json:"prefix,omitempty"`
+	BaseUrl       string                 `protobuf:"bytes,2,opt,name=base_url,json=baseUrl,proto3" json:"base_url,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RegisterConnectRouteRequest) Reset() {
+	*x = RegisterConnectRouteRequest{}
+	mi := &file_v1_workflow_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RegisterConnectRouteRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RegisterConnectRouteRequest) ProtoMessage() {}
+
+func (x *RegisterConnectRouteRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_workflow_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RegisterConnectRouteRequest.ProtoReflect.Descriptor instead.
+func (*RegisterConnectRouteRequest) Descriptor() ([]byte, []int) {
+	return file_v1_workflow_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *RegisterConnectRouteRequest) GetPrefix() string {
+	if x != nil {
+		return x.Prefix
+	}
+	return ""
+}
+
+func (x *RegisterConnectRouteRequest) GetBaseUrl() string {
+	if x != nil {
+		return x.BaseUrl
+	}
+	return ""
+}
+
+type RegisterConnectRouteResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Route         *ConnectRoute          `protobuf:"bytes,1,opt,name=route,proto3" json:"route,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RegisterConnectRouteResponse) Reset() {
+	*x = RegisterConnectRouteResponse{}
+	mi := &file_v1_workflow_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RegisterConnectRouteResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RegisterConnectRouteResponse) ProtoMessage() {}
+
+func (x *RegisterConnectRouteResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_workflow_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RegisterConnectRouteResponse.ProtoReflect.Descriptor instead.
+func (*RegisterConnectRouteResponse) Descriptor() ([]byte, []int) {
+	return file_v1_workflow_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *RegisterConnectRouteResponse) GetRoute() *ConnectRoute {
+	if x != nil {
+		return x.Route
+	}
+	return nil
+}
+
+type ListConnectRoutesRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListConnectRoutesRequest) Reset() {
+	*x = ListConnectRoutesRequest{}
+	mi := &file_v1_workflow_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListConnectRoutesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListConnectRoutesRequest) ProtoMessage() {}
+
+func (x *ListConnectRoutesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_workflow_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListConnectRoutesRequest.ProtoReflect.Descriptor instead.
+func (*ListConnectRoutesRequest) Descriptor() ([]byte, []int) {
+	return file_v1_workflow_proto_rawDescGZIP(), []int{15}
+}
+
+type ListConnectRoutesResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Items         []*ConnectRoute        `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListConnectRoutesResponse) Reset() {
+	*x = ListConnectRoutesResponse{}
+	mi := &file_v1_workflow_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListConnectRoutesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListConnectRoutesResponse) ProtoMessage() {}
+
+func (x *ListConnectRoutesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_workflow_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListConnectRoutesResponse.ProtoReflect.Descriptor instead.
+func (*ListConnectRoutesResponse) Descriptor() ([]byte, []int) {
+	return file_v1_workflow_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *ListConnectRoutesResponse) GetItems() []*ConnectRoute {
+	if x != nil {
+		return x.Items
+	}
+	return nil
+}
+
 var File_v1_workflow_proto protoreflect.FileDescriptor
 
 const file_v1_workflow_proto_rawDesc = "" +
@@ -861,13 +1178,33 @@ const file_v1_workflow_proto_rawDesc = "" +
 	"\x16ArchiveWorkflowRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"V\n" +
 	"\x17ArchiveWorkflowResponse\x12;\n" +
-	"\bworkflow\x18\x01 \x01(\v2\x1f.workflow.v1.WorkflowDefinitionR\bworkflow*\x86\x01\n" +
+	"\bworkflow\x18\x01 \x01(\v2\x1f.workflow.v1.WorkflowDefinitionR\bworkflow\"\x86\x02\n" +
+	"\fConnectRoute\x12\x16\n" +
+	"\x06prefix\x18\x01 \x01(\tR\x06prefix\x12\x19\n" +
+	"\bbase_url\x18\x02 \x01(\tR\abaseUrl\x12\x14\n" +
+	"\x05owner\x18\x03 \x01(\tR\x05owner\x127\n" +
+	"\x06source\x18\x04 \x01(\x0e2\x1f.workflow.v1.ConnectRouteSourceR\x06source\x129\n" +
+	"\n" +
+	"created_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x129\n" +
+	"\n" +
+	"updated_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\"P\n" +
+	"\x1bRegisterConnectRouteRequest\x12\x16\n" +
+	"\x06prefix\x18\x01 \x01(\tR\x06prefix\x12\x19\n" +
+	"\bbase_url\x18\x02 \x01(\tR\abaseUrl\"O\n" +
+	"\x1cRegisterConnectRouteResponse\x12/\n" +
+	"\x05route\x18\x01 \x01(\v2\x19.workflow.v1.ConnectRouteR\x05route\"\x1a\n" +
+	"\x18ListConnectRoutesRequest\"L\n" +
+	"\x19ListConnectRoutesResponse\x12/\n" +
+	"\x05items\x18\x01 \x03(\v2\x19.workflow.v1.ConnectRouteR\x05items*\x86\x01\n" +
 	"\x0eWorkflowStatus\x12\x1f\n" +
 	"\x1bWORKFLOW_STATUS_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15WORKFLOW_STATUS_DRAFT\x10\x01\x12\x1a\n" +
 	"\x16WORKFLOW_STATUS_ACTIVE\x10\x02\x12\x1c\n" +
-	"\x18WORKFLOW_STATUS_ARCHIVED\x10\x032\xd2\n" +
-	"\n" +
+	"\x18WORKFLOW_STATUS_ARCHIVED\x10\x03*\x82\x01\n" +
+	"\x12ConnectRouteSource\x12$\n" +
+	" CONNECT_ROUTE_SOURCE_UNSPECIFIED\x10\x00\x12#\n" +
+	"\x1fCONNECT_ROUTE_SOURCE_REGISTERED\x10\x01\x12!\n" +
+	"\x1dCONNECT_ROUTE_SOURCE_OPERATOR\x10\x022\xd0\f\n" +
 	"\x0fWorkflowService\x12p\n" +
 	"\x0eCreateWorkflow\x12\".workflow.v1.CreateWorkflowRequest\x1a#.workflow.v1.CreateWorkflowResponse\"\x15\x82\xb5\x18\x11\n" +
 	"\x0fworkflow_manage\x12e\n" +
@@ -878,7 +1215,11 @@ const file_v1_workflow_proto_rawDesc = "" +
 	"\x10ActivateWorkflow\x12$.workflow.v1.ActivateWorkflowRequest\x1a%.workflow.v1.ActivateWorkflowResponse\"\x15\x82\xb5\x18\x11\n" +
 	"\x0fworkflow_manage\x12s\n" +
 	"\x0fArchiveWorkflow\x12#.workflow.v1.ArchiveWorkflowRequest\x1a$.workflow.v1.ArchiveWorkflowResponse\"\x15\x82\xb5\x18\x11\n" +
-	"\x0fworkflow_manage\x1a\x8b\x06\x82\xb5\x18\x86\x06\n" +
+	"\x0fworkflow_manage\x12\x82\x01\n" +
+	"\x14RegisterConnectRoute\x12(.workflow.v1.RegisterConnectRouteRequest\x1a).workflow.v1.RegisterConnectRouteResponse\"\x15\x82\xb5\x18\x11\n" +
+	"\x0fworkflow_manage\x12w\n" +
+	"\x11ListConnectRoutes\x12%.workflow.v1.ListConnectRoutesRequest\x1a&.workflow.v1.ListConnectRoutesResponse\"\x13\x82\xb5\x18\x0f\n" +
+	"\rworkflow_view\x1a\x8b\x06\x82\xb5\x18\x86\x06\n" +
 	"\x10service_trustage\x12\fevent_ingest\x12\rworkflow_view\x12\x0fworkflow_manage\x12\rinstance_view\x12\x0einstance_retry\x12\x0eexecution_view\x12\x0fexecution_retry\x12\x10execution_resume\x12\vsignal_send\x1a\x8f\x01\b\x01\x12\fevent_ingest\x12\rworkflow_view\x12\x0fworkflow_manage\x12\rinstance_view\x12\x0einstance_retry\x12\x0eexecution_view\x12\x0fexecution_retry\x12\x10execution_resume\x12\vsignal_send\x1a\x8f\x01\b\x02\x12\fevent_ingest\x12\rworkflow_view\x12\x0fworkflow_manage\x12\rinstance_view\x12\x0einstance_retry\x12\x0eexecution_view\x12\x0fexecution_retry\x12\x10execution_resume\x12\vsignal_send\x1aK\b\x03\x12\fevent_ingest\x12\rworkflow_view\x12\rinstance_view\x12\x0eexecution_view\x12\vsignal_send\x1a0\b\x04\x12\rworkflow_view\x12\rinstance_view\x12\x0eexecution_view\x1a0\b\x05\x12\rworkflow_view\x12\rinstance_view\x12\x0eexecution_view\x1a\x8f\x01\b\x06\x12\fevent_ingest\x12\rworkflow_view\x12\x0fworkflow_manage\x12\rinstance_view\x12\x0einstance_retry\x12\x0eexecution_view\x12\x0fexecution_retry\x12\x10execution_resume\x12\vsignal_sendB\x97\x02\xbaG`\x12^\n" +
 	"\x15Trustage Workflow API\x12=Workflow definition management for the Trustage orchestrator.2\x06v1.0.0\n" +
 	"\x0fcom.workflow.v1B\rWorkflowProtoP\x01ZEgithub.com/antinvestor/service-trustage/gen/go/workflow/v1;workflowv1\xa2\x02\x03WXX\xaa\x02\vWorkflow.V1\xca\x02\vWorkflow\\V1\xe2\x02\x17Workflow\\V1\\GPBMetadata\xea\x02\fWorkflow::V1b\x06proto3"
@@ -895,61 +1236,76 @@ func file_v1_workflow_proto_rawDescGZIP() []byte {
 	return file_v1_workflow_proto_rawDescData
 }
 
-var file_v1_workflow_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_v1_workflow_proto_msgTypes = make([]protoimpl.MessageInfo, 12)
+var file_v1_workflow_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
+var file_v1_workflow_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
 var file_v1_workflow_proto_goTypes = []any{
-	(WorkflowStatus)(0),              // 0: workflow.v1.WorkflowStatus
-	(*WorkflowDefinition)(nil),       // 1: workflow.v1.WorkflowDefinition
-	(*CreateWorkflowRequest)(nil),    // 2: workflow.v1.CreateWorkflowRequest
-	(*CreateWorkflowResponse)(nil),   // 3: workflow.v1.CreateWorkflowResponse
-	(*ScheduleDefinition)(nil),       // 4: workflow.v1.ScheduleDefinition
-	(*GetWorkflowRequest)(nil),       // 5: workflow.v1.GetWorkflowRequest
-	(*GetWorkflowResponse)(nil),      // 6: workflow.v1.GetWorkflowResponse
-	(*ListWorkflowsRequest)(nil),     // 7: workflow.v1.ListWorkflowsRequest
-	(*ListWorkflowsResponse)(nil),    // 8: workflow.v1.ListWorkflowsResponse
-	(*ActivateWorkflowRequest)(nil),  // 9: workflow.v1.ActivateWorkflowRequest
-	(*ActivateWorkflowResponse)(nil), // 10: workflow.v1.ActivateWorkflowResponse
-	(*ArchiveWorkflowRequest)(nil),   // 11: workflow.v1.ArchiveWorkflowRequest
-	(*ArchiveWorkflowResponse)(nil),  // 12: workflow.v1.ArchiveWorkflowResponse
-	(*structpb.Struct)(nil),          // 13: google.protobuf.Struct
-	(*timestamppb.Timestamp)(nil),    // 14: google.protobuf.Timestamp
-	(*v1.SearchRequest)(nil),         // 15: common.v1.SearchRequest
-	(*v1.PageCursor)(nil),            // 16: common.v1.PageCursor
+	(WorkflowStatus)(0),                  // 0: workflow.v1.WorkflowStatus
+	(ConnectRouteSource)(0),              // 1: workflow.v1.ConnectRouteSource
+	(*WorkflowDefinition)(nil),           // 2: workflow.v1.WorkflowDefinition
+	(*CreateWorkflowRequest)(nil),        // 3: workflow.v1.CreateWorkflowRequest
+	(*CreateWorkflowResponse)(nil),       // 4: workflow.v1.CreateWorkflowResponse
+	(*ScheduleDefinition)(nil),           // 5: workflow.v1.ScheduleDefinition
+	(*GetWorkflowRequest)(nil),           // 6: workflow.v1.GetWorkflowRequest
+	(*GetWorkflowResponse)(nil),          // 7: workflow.v1.GetWorkflowResponse
+	(*ListWorkflowsRequest)(nil),         // 8: workflow.v1.ListWorkflowsRequest
+	(*ListWorkflowsResponse)(nil),        // 9: workflow.v1.ListWorkflowsResponse
+	(*ActivateWorkflowRequest)(nil),      // 10: workflow.v1.ActivateWorkflowRequest
+	(*ActivateWorkflowResponse)(nil),     // 11: workflow.v1.ActivateWorkflowResponse
+	(*ArchiveWorkflowRequest)(nil),       // 12: workflow.v1.ArchiveWorkflowRequest
+	(*ArchiveWorkflowResponse)(nil),      // 13: workflow.v1.ArchiveWorkflowResponse
+	(*ConnectRoute)(nil),                 // 14: workflow.v1.ConnectRoute
+	(*RegisterConnectRouteRequest)(nil),  // 15: workflow.v1.RegisterConnectRouteRequest
+	(*RegisterConnectRouteResponse)(nil), // 16: workflow.v1.RegisterConnectRouteResponse
+	(*ListConnectRoutesRequest)(nil),     // 17: workflow.v1.ListConnectRoutesRequest
+	(*ListConnectRoutesResponse)(nil),    // 18: workflow.v1.ListConnectRoutesResponse
+	(*structpb.Struct)(nil),              // 19: google.protobuf.Struct
+	(*timestamppb.Timestamp)(nil),        // 20: google.protobuf.Timestamp
+	(*v1.SearchRequest)(nil),             // 21: common.v1.SearchRequest
+	(*v1.PageCursor)(nil),                // 22: common.v1.PageCursor
 }
 var file_v1_workflow_proto_depIdxs = []int32{
 	0,  // 0: workflow.v1.WorkflowDefinition.status:type_name -> workflow.v1.WorkflowStatus
-	13, // 1: workflow.v1.WorkflowDefinition.dsl:type_name -> google.protobuf.Struct
-	14, // 2: workflow.v1.WorkflowDefinition.created_at:type_name -> google.protobuf.Timestamp
-	14, // 3: workflow.v1.WorkflowDefinition.updated_at:type_name -> google.protobuf.Timestamp
-	13, // 4: workflow.v1.CreateWorkflowRequest.dsl:type_name -> google.protobuf.Struct
-	1,  // 5: workflow.v1.CreateWorkflowResponse.workflow:type_name -> workflow.v1.WorkflowDefinition
-	14, // 6: workflow.v1.ScheduleDefinition.next_fire_at:type_name -> google.protobuf.Timestamp
-	14, // 7: workflow.v1.ScheduleDefinition.last_fired_at:type_name -> google.protobuf.Timestamp
-	14, // 8: workflow.v1.ScheduleDefinition.created_at:type_name -> google.protobuf.Timestamp
-	14, // 9: workflow.v1.ScheduleDefinition.updated_at:type_name -> google.protobuf.Timestamp
-	1,  // 10: workflow.v1.GetWorkflowResponse.workflow:type_name -> workflow.v1.WorkflowDefinition
-	4,  // 11: workflow.v1.GetWorkflowResponse.schedules:type_name -> workflow.v1.ScheduleDefinition
+	19, // 1: workflow.v1.WorkflowDefinition.dsl:type_name -> google.protobuf.Struct
+	20, // 2: workflow.v1.WorkflowDefinition.created_at:type_name -> google.protobuf.Timestamp
+	20, // 3: workflow.v1.WorkflowDefinition.updated_at:type_name -> google.protobuf.Timestamp
+	19, // 4: workflow.v1.CreateWorkflowRequest.dsl:type_name -> google.protobuf.Struct
+	2,  // 5: workflow.v1.CreateWorkflowResponse.workflow:type_name -> workflow.v1.WorkflowDefinition
+	20, // 6: workflow.v1.ScheduleDefinition.next_fire_at:type_name -> google.protobuf.Timestamp
+	20, // 7: workflow.v1.ScheduleDefinition.last_fired_at:type_name -> google.protobuf.Timestamp
+	20, // 8: workflow.v1.ScheduleDefinition.created_at:type_name -> google.protobuf.Timestamp
+	20, // 9: workflow.v1.ScheduleDefinition.updated_at:type_name -> google.protobuf.Timestamp
+	2,  // 10: workflow.v1.GetWorkflowResponse.workflow:type_name -> workflow.v1.WorkflowDefinition
+	5,  // 11: workflow.v1.GetWorkflowResponse.schedules:type_name -> workflow.v1.ScheduleDefinition
 	0,  // 12: workflow.v1.ListWorkflowsRequest.status:type_name -> workflow.v1.WorkflowStatus
-	15, // 13: workflow.v1.ListWorkflowsRequest.search:type_name -> common.v1.SearchRequest
-	1,  // 14: workflow.v1.ListWorkflowsResponse.items:type_name -> workflow.v1.WorkflowDefinition
-	16, // 15: workflow.v1.ListWorkflowsResponse.next_cursor:type_name -> common.v1.PageCursor
-	1,  // 16: workflow.v1.ActivateWorkflowResponse.workflow:type_name -> workflow.v1.WorkflowDefinition
-	1,  // 17: workflow.v1.ArchiveWorkflowResponse.workflow:type_name -> workflow.v1.WorkflowDefinition
-	2,  // 18: workflow.v1.WorkflowService.CreateWorkflow:input_type -> workflow.v1.CreateWorkflowRequest
-	5,  // 19: workflow.v1.WorkflowService.GetWorkflow:input_type -> workflow.v1.GetWorkflowRequest
-	7,  // 20: workflow.v1.WorkflowService.ListWorkflows:input_type -> workflow.v1.ListWorkflowsRequest
-	9,  // 21: workflow.v1.WorkflowService.ActivateWorkflow:input_type -> workflow.v1.ActivateWorkflowRequest
-	11, // 22: workflow.v1.WorkflowService.ArchiveWorkflow:input_type -> workflow.v1.ArchiveWorkflowRequest
-	3,  // 23: workflow.v1.WorkflowService.CreateWorkflow:output_type -> workflow.v1.CreateWorkflowResponse
-	6,  // 24: workflow.v1.WorkflowService.GetWorkflow:output_type -> workflow.v1.GetWorkflowResponse
-	8,  // 25: workflow.v1.WorkflowService.ListWorkflows:output_type -> workflow.v1.ListWorkflowsResponse
-	10, // 26: workflow.v1.WorkflowService.ActivateWorkflow:output_type -> workflow.v1.ActivateWorkflowResponse
-	12, // 27: workflow.v1.WorkflowService.ArchiveWorkflow:output_type -> workflow.v1.ArchiveWorkflowResponse
-	23, // [23:28] is the sub-list for method output_type
-	18, // [18:23] is the sub-list for method input_type
-	18, // [18:18] is the sub-list for extension type_name
-	18, // [18:18] is the sub-list for extension extendee
-	0,  // [0:18] is the sub-list for field type_name
+	21, // 13: workflow.v1.ListWorkflowsRequest.search:type_name -> common.v1.SearchRequest
+	2,  // 14: workflow.v1.ListWorkflowsResponse.items:type_name -> workflow.v1.WorkflowDefinition
+	22, // 15: workflow.v1.ListWorkflowsResponse.next_cursor:type_name -> common.v1.PageCursor
+	2,  // 16: workflow.v1.ActivateWorkflowResponse.workflow:type_name -> workflow.v1.WorkflowDefinition
+	2,  // 17: workflow.v1.ArchiveWorkflowResponse.workflow:type_name -> workflow.v1.WorkflowDefinition
+	1,  // 18: workflow.v1.ConnectRoute.source:type_name -> workflow.v1.ConnectRouteSource
+	20, // 19: workflow.v1.ConnectRoute.created_at:type_name -> google.protobuf.Timestamp
+	20, // 20: workflow.v1.ConnectRoute.updated_at:type_name -> google.protobuf.Timestamp
+	14, // 21: workflow.v1.RegisterConnectRouteResponse.route:type_name -> workflow.v1.ConnectRoute
+	14, // 22: workflow.v1.ListConnectRoutesResponse.items:type_name -> workflow.v1.ConnectRoute
+	3,  // 23: workflow.v1.WorkflowService.CreateWorkflow:input_type -> workflow.v1.CreateWorkflowRequest
+	6,  // 24: workflow.v1.WorkflowService.GetWorkflow:input_type -> workflow.v1.GetWorkflowRequest
+	8,  // 25: workflow.v1.WorkflowService.ListWorkflows:input_type -> workflow.v1.ListWorkflowsRequest
+	10, // 26: workflow.v1.WorkflowService.ActivateWorkflow:input_type -> workflow.v1.ActivateWorkflowRequest
+	12, // 27: workflow.v1.WorkflowService.ArchiveWorkflow:input_type -> workflow.v1.ArchiveWorkflowRequest
+	15, // 28: workflow.v1.WorkflowService.RegisterConnectRoute:input_type -> workflow.v1.RegisterConnectRouteRequest
+	17, // 29: workflow.v1.WorkflowService.ListConnectRoutes:input_type -> workflow.v1.ListConnectRoutesRequest
+	4,  // 30: workflow.v1.WorkflowService.CreateWorkflow:output_type -> workflow.v1.CreateWorkflowResponse
+	7,  // 31: workflow.v1.WorkflowService.GetWorkflow:output_type -> workflow.v1.GetWorkflowResponse
+	9,  // 32: workflow.v1.WorkflowService.ListWorkflows:output_type -> workflow.v1.ListWorkflowsResponse
+	11, // 33: workflow.v1.WorkflowService.ActivateWorkflow:output_type -> workflow.v1.ActivateWorkflowResponse
+	13, // 34: workflow.v1.WorkflowService.ArchiveWorkflow:output_type -> workflow.v1.ArchiveWorkflowResponse
+	16, // 35: workflow.v1.WorkflowService.RegisterConnectRoute:output_type -> workflow.v1.RegisterConnectRouteResponse
+	18, // 36: workflow.v1.WorkflowService.ListConnectRoutes:output_type -> workflow.v1.ListConnectRoutesResponse
+	30, // [30:37] is the sub-list for method output_type
+	23, // [23:30] is the sub-list for method input_type
+	23, // [23:23] is the sub-list for extension type_name
+	23, // [23:23] is the sub-list for extension extendee
+	0,  // [0:23] is the sub-list for field type_name
 }
 
 func init() { file_v1_workflow_proto_init() }
@@ -962,8 +1318,8 @@ func file_v1_workflow_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_v1_workflow_proto_rawDesc), len(file_v1_workflow_proto_rawDesc)),
-			NumEnums:      1,
-			NumMessages:   12,
+			NumEnums:      2,
+			NumMessages:   17,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -39,5 +39,35 @@ class WorkflowStatus extends $pb.ProtobufEnum {
   const WorkflowStatus._(super.value, super.name);
 }
 
+/// ConnectRouteSource says where a connect.call route comes from.
+class ConnectRouteSource extends $pb.ProtobufEnum {
+  static const ConnectRouteSource CONNECT_ROUTE_SOURCE_UNSPECIFIED =
+      ConnectRouteSource._(
+          0, _omitEnumNames ? '' : 'CONNECT_ROUTE_SOURCE_UNSPECIFIED');
+
+  /// Registered by a calling service through RegisterConnectRoute.
+  static const ConnectRouteSource CONNECT_ROUTE_SOURCE_REGISTERED =
+      ConnectRouteSource._(
+          1, _omitEnumNames ? '' : 'CONNECT_ROUTE_SOURCE_REGISTERED');
+
+  /// Configured by the operator in TRUSTAGE_CONNECT_ROUTES; takes precedence.
+  static const ConnectRouteSource CONNECT_ROUTE_SOURCE_OPERATOR =
+      ConnectRouteSource._(
+          2, _omitEnumNames ? '' : 'CONNECT_ROUTE_SOURCE_OPERATOR');
+
+  static const $core.List<ConnectRouteSource> values = <ConnectRouteSource>[
+    CONNECT_ROUTE_SOURCE_UNSPECIFIED,
+    CONNECT_ROUTE_SOURCE_REGISTERED,
+    CONNECT_ROUTE_SOURCE_OPERATOR,
+  ];
+
+  static final $core.List<ConnectRouteSource?> _byValue =
+      $pb.ProtobufEnum.$_initByValueList(values, 2);
+  static ConnectRouteSource? valueOf($core.int value) =>
+      value < 0 || value >= _byValue.length ? null : _byValue[value];
+
+  const ConnectRouteSource._(super.value, super.name);
+}
+
 const $core.bool _omitEnumNames =
     $core.bool.fromEnvironment('protobuf.omit_enum_names');

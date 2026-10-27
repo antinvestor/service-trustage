@@ -13,13 +13,16 @@ paths:
       parameters:
         - name: Connect-Protocol-Version
           in: header
-          required: true
+          description: Define the version of the Connect protocol
           schema:
             $ref: '#/components/schemas/connect-protocol-version'
+          example: 1
         - name: Connect-Timeout-Ms
           in: header
+          description: Define the timeout, in ms
           schema:
             $ref: '#/components/schemas/connect-timeout-header'
+          example: 1000
       requestBody:
         content:
           application/json:
@@ -48,13 +51,16 @@ paths:
       parameters:
         - name: Connect-Protocol-Version
           in: header
-          required: true
+          description: Define the version of the Connect protocol
           schema:
             $ref: '#/components/schemas/connect-protocol-version'
+          example: 1
         - name: Connect-Timeout-Ms
           in: header
+          description: Define the timeout, in ms
           schema:
             $ref: '#/components/schemas/connect-timeout-header'
+          example: 1000
       requestBody:
         content:
           application/json:
@@ -83,13 +89,16 @@ paths:
       parameters:
         - name: Connect-Protocol-Version
           in: header
-          required: true
+          description: Define the version of the Connect protocol
           schema:
             $ref: '#/components/schemas/connect-protocol-version'
+          example: 1
         - name: Connect-Timeout-Ms
           in: header
+          description: Define the timeout, in ms
           schema:
             $ref: '#/components/schemas/connect-timeout-header'
+          example: 1000
       requestBody:
         content:
           application/json:
@@ -118,13 +127,16 @@ paths:
       parameters:
         - name: Connect-Protocol-Version
           in: header
-          required: true
+          description: Define the version of the Connect protocol
           schema:
             $ref: '#/components/schemas/connect-protocol-version'
+          example: 1
         - name: Connect-Timeout-Ms
           in: header
+          description: Define the timeout, in ms
           schema:
             $ref: '#/components/schemas/connect-timeout-header'
+          example: 1000
       requestBody:
         content:
           application/json:
@@ -144,6 +156,47 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/workflow.v1.GetWorkflowResponse'
+  /workflow.v1.WorkflowService/ListConnectRoutes:
+    post:
+      tags:
+        - workflow.v1.WorkflowService
+      summary: ListConnectRoutes
+      description: |-
+        ListConnectRoutes lists the connect.call routes in force: the operator's
+         TRUSTAGE_CONNECT_ROUTES entries and the registered ones.
+      operationId: workflow.v1.WorkflowService.ListConnectRoutes
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          description: Define the version of the Connect protocol
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+          example: 1
+        - name: Connect-Timeout-Ms
+          in: header
+          description: Define the timeout, in ms
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+          example: 1000
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/workflow.v1.ListConnectRoutesRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/workflow.v1.ListConnectRoutesResponse'
   /workflow.v1.WorkflowService/ListWorkflows:
     post:
       tags:
@@ -153,13 +206,16 @@ paths:
       parameters:
         - name: Connect-Protocol-Version
           in: header
-          required: true
+          description: Define the version of the Connect protocol
           schema:
             $ref: '#/components/schemas/connect-protocol-version'
+          example: 1
         - name: Connect-Timeout-Ms
           in: header
+          description: Define the timeout, in ms
           schema:
             $ref: '#/components/schemas/connect-timeout-header'
+          example: 1000
       requestBody:
         content:
           application/json:
@@ -179,6 +235,50 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/workflow.v1.ListWorkflowsResponse'
+  /workflow.v1.WorkflowService/RegisterConnectRoute:
+    post:
+      tags:
+        - workflow.v1.WorkflowService
+      summary: RegisterConnectRoute
+      description: |-
+        RegisterConnectRoute records the base URL that serves a proto package
+         prefix for connect.call steps. Trustage calls a route with its own
+         service token, so only internal service accounts may register, the host
+         must be on the TRUSTAGE_CONNECT_ROUTE_HOSTS allowlist, and the first
+         registrant owns the prefix. The owner may re-register (idempotent).
+      operationId: workflow.v1.WorkflowService.RegisterConnectRoute
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          description: Define the version of the Connect protocol
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+          example: 1
+        - name: Connect-Timeout-Ms
+          in: header
+          description: Define the timeout, in ms
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+          example: 1000
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/workflow.v1.RegisterConnectRouteRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/workflow.v1.RegisterConnectRouteResponse'
 components:
   schemas:
     common.v1.PageCursor:
@@ -210,9 +310,10 @@ components:
           title: id_query
           description: Specific ID or ID pattern to search for
         cursor:
+          allOf:
+            - $ref: '#/components/schemas/common.v1.PageCursor'
           title: cursor
           description: Pagination parameters
-          $ref: '#/components/schemas/common.v1.PageCursor'
         properties:
           type: array
           items:
@@ -220,9 +321,10 @@ components:
           title: properties
           description: Specific properties/fields to include in results
         extras:
+          allOf:
+            - $ref: '#/components/schemas/google.protobuf.Struct'
           title: extras
           description: Service-specific additional search parameters
-          $ref: '#/components/schemas/google.protobuf.Struct'
       title: SearchRequest
       additionalProperties: false
       description: |-
@@ -230,13 +332,15 @@ components:
          Supports text search, ID-based queries, pagination, property filtering, and extensibility.
     connect-protocol-version:
       type: number
-      title: Connect-Protocol-Version
-      enum:
+      examples:
         - 1
+      title: Connect-Protocol-Version
       description: Define the version of the Connect protocol
       const: 1
     connect-timeout-header:
       type: number
+      examples:
+        - 1000
       title: Connect-Timeout-Ms
       description: Define the timeout, in ms
     connect.error:
@@ -280,168 +384,50 @@ components:
       properties:
         type:
           type: string
-          description: 'A URL that acts as a globally unique identifier for the type of the serialized message. For example: `type.googleapis.com/google.rpc.ErrorInfo`. This is used to determine the schema of the data in the `value` field and is the discriminator for the `debug` field.'
+          description: 'A URL that acts as a globally unique identifier for the type of the serialized message. For example: `type.googleapis.com/google.rpc.ErrorInfo`.'
         value:
           type: string
-          format: binary
+          format: byte
           description: The Protobuf message, serialized as bytes and base64-encoded. The specific message type is identified by the `type` field.
         debug:
-          oneOf:
-            - type: object
-              title: Any
-              additionalProperties: true
-              description: Detailed error information.
-          discriminator:
-            propertyName: type
+          type: object
           title: Debug
+          additionalProperties: true
           description: Deserialized error detail payload. The 'type' field indicates the schema. This field is for easier debugging and should not be relied upon for application logic.
       additionalProperties: true
       description: Contains an arbitrary serialized message along with a @type that describes the type of the serialized message, with an additional debug field for ConnectRPC error details.
     google.protobuf.ListValue:
-      type: object
-      properties:
-        values:
-          type: array
-          items:
-            $ref: '#/components/schemas/google.protobuf.Value'
-          title: values
-          description: Repeated field of dynamically typed values.
-      title: ListValue
-      additionalProperties: false
-      description: |-
-        `ListValue` is a wrapper around a repeated field of values.
-
-         The JSON representation for `ListValue` is JSON array.
+      type: array
+      items:
+        $ref: '#/components/schemas/google.protobuf.Value'
+      description: A JSON array whose elements may be any JSON value.
     google.protobuf.NullValue:
       type: string
       title: NullValue
       enum:
         - NULL_VALUE
       description: |-
-        `NullValue` is a singleton enumeration to represent the null value for the
-         `Value` type union.
+        Represents a JSON `null`.
 
-         The JSON representation for `NullValue` is JSON `null`.
+         `NullValue` is a sentinel, using an enum with only one value to represent
+         the null value for the `Value` type union.
+
+         A field of type `NullValue` with any value other than `0` is considered
+         invalid. Most ProtoJSON serializers will emit a Value with a `null_value` set
+         as a JSON `null` regardless of the integer value, and so will round trip to
+         a `0` value.
     google.protobuf.Struct:
       type: object
       additionalProperties:
         $ref: '#/components/schemas/google.protobuf.Value'
-      description: |-
-        `Struct` represents a structured data value, consisting of fields
-         which map to dynamically typed values. In some languages, `Struct`
-         might be supported by a native representation. For example, in
-         scripting languages like JS a struct is represented as an
-         object. The details of that representation are described together
-         with the proto support for the language.
-
-         The JSON representation for `Struct` is JSON object.
-    google.protobuf.Struct.FieldsEntry:
-      type: object
-      properties:
-        key:
-          type: string
-          title: key
-        value:
-          title: value
-          $ref: '#/components/schemas/google.protobuf.Value'
-      title: FieldsEntry
-      additionalProperties: false
+      description: A JSON object whose property values may be any JSON value.
     google.protobuf.Timestamp:
       type: string
       examples:
         - "2023-01-15T01:30:15.01Z"
         - "2024-12-25T12:00:00Z"
       format: date-time
-      description: |-
-        A Timestamp represents a point in time independent of any time zone or local
-         calendar, encoded as a count of seconds and fractions of seconds at
-         nanosecond resolution. The count is relative to an epoch at UTC midnight on
-         January 1, 1970, in the proleptic Gregorian calendar which extends the
-         Gregorian calendar backwards to year one.
-
-         All minutes are 60 seconds long. Leap seconds are "smeared" so that no leap
-         second table is needed for interpretation, using a [24-hour linear
-         smear](https://developers.google.com/time/smear).
-
-         The range is from 0001-01-01T00:00:00Z to 9999-12-31T23:59:59.999999999Z. By
-         restricting to that range, we ensure that we can convert to and from [RFC
-         3339](https://www.ietf.org/rfc/rfc3339.txt) date strings.
-
-         # Examples
-
-         Example 1: Compute Timestamp from POSIX `time()`.
-
-             Timestamp timestamp;
-             timestamp.set_seconds(time(NULL));
-             timestamp.set_nanos(0);
-
-         Example 2: Compute Timestamp from POSIX `gettimeofday()`.
-
-             struct timeval tv;
-             gettimeofday(&tv, NULL);
-
-             Timestamp timestamp;
-             timestamp.set_seconds(tv.tv_sec);
-             timestamp.set_nanos(tv.tv_usec * 1000);
-
-         Example 3: Compute Timestamp from Win32 `GetSystemTimeAsFileTime()`.
-
-             FILETIME ft;
-             GetSystemTimeAsFileTime(&ft);
-             UINT64 ticks = (((UINT64)ft.dwHighDateTime) << 32) | ft.dwLowDateTime;
-
-             // A Windows tick is 100 nanoseconds. Windows epoch 1601-01-01T00:00:00Z
-             // is 11644473600 seconds before Unix epoch 1970-01-01T00:00:00Z.
-             Timestamp timestamp;
-             timestamp.set_seconds((INT64) ((ticks / 10000000) - 11644473600LL));
-             timestamp.set_nanos((INT32) ((ticks % 10000000) * 100));
-
-         Example 4: Compute Timestamp from Java `System.currentTimeMillis()`.
-
-             long millis = System.currentTimeMillis();
-
-             Timestamp timestamp = Timestamp.newBuilder().setSeconds(millis / 1000)
-                 .setNanos((int) ((millis % 1000) * 1000000)).build();
-
-         Example 5: Compute Timestamp from Java `Instant.now()`.
-
-             Instant now = Instant.now();
-
-             Timestamp timestamp =
-                 Timestamp.newBuilder().setSeconds(now.getEpochSecond())
-                     .setNanos(now.getNano()).build();
-
-         Example 6: Compute Timestamp from current time in Python.
-
-             timestamp = Timestamp()
-             timestamp.GetCurrentTime()
-
-         # JSON Mapping
-
-         In JSON format, the Timestamp type is encoded as a string in the
-         [RFC 3339](https://www.ietf.org/rfc/rfc3339.txt) format. That is, the
-         format is "{year}-{month}-{day}T{hour}:{min}:{sec}[.{frac_sec}]Z"
-         where {year} is always expressed using four digits while {month}, {day},
-         {hour}, {min}, and {sec} are zero-padded to two digits each. The fractional
-         seconds, which can go up to 9 digits (i.e. up to 1 nanosecond resolution),
-         are optional. The "Z" suffix indicates the timezone ("UTC"); the timezone
-         is required. A proto3 JSON serializer should always use UTC (as indicated by
-         "Z") when printing the Timestamp type and a proto3 JSON parser should be
-         able to accept both UTC and other timezones (as indicated by an offset).
-
-         For example, "2017-01-15T01:30:15.01Z" encodes 15.01 seconds past
-         01:30 UTC on January 15, 2017.
-
-         In JavaScript, one can convert a Date object to this format using the
-         standard
-         [toISOString()](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Date/toISOString)
-         method. In Python, a standard `datetime.datetime` object can be converted
-         to this format using
-         [`strftime`](https://docs.python.org/2/library/time.html#time.strftime) with
-         the time format spec '%Y-%m-%dT%H:%M:%S.%fZ'. Likewise, in Java, one can use
-         the Joda Time's [`ISODateTimeFormat.dateTime()`](
-         http://joda-time.sourceforge.net/apidocs/org/joda/time/format/ISODateTimeFormat.html#dateTime()
-         ) to obtain a formatter capable of generating timestamps in this format.
+      description: A point in time in RFC 3339 format, with up to nanosecond precision. Output uses UTC (`Z`); input may use an offset from UTC.
     google.protobuf.Value:
       oneOf:
         - type: "null"
@@ -451,13 +437,7 @@ components:
         - type: array
         - type: object
           additionalProperties: true
-      description: |-
-        `Value` represents a dynamically typed value which can be either
-         null, a number, a string, a boolean, a recursive struct value, or a
-         list of values. A producer of value is expected to set one of these
-         variants. Absence of any variant indicates an error.
-
-         The JSON representation for `Value` is JSON value.
+      description: 'Any JSON value: `null`, number, string, boolean, array, or object.'
     workflow.v1.ActivateWorkflowRequest:
       type: object
       properties:
@@ -470,8 +450,9 @@ components:
       type: object
       properties:
         workflow:
+          allOf:
+            - $ref: '#/components/schemas/workflow.v1.WorkflowDefinition'
           title: workflow
-          $ref: '#/components/schemas/workflow.v1.WorkflowDefinition'
       title: ActivateWorkflowResponse
       additionalProperties: false
     workflow.v1.ArchiveWorkflowRequest:
@@ -486,24 +467,67 @@ components:
       type: object
       properties:
         workflow:
+          allOf:
+            - $ref: '#/components/schemas/workflow.v1.WorkflowDefinition'
           title: workflow
-          $ref: '#/components/schemas/workflow.v1.WorkflowDefinition'
       title: ArchiveWorkflowResponse
       additionalProperties: false
+    workflow.v1.ConnectRoute:
+      type: object
+      properties:
+        prefix:
+          type: string
+          title: prefix
+          description: Proto package prefix ending in ".", e.g. "stawi.v1.".
+        baseUrl:
+          type: string
+          title: base_url
+          description: Absolute http(s) URL of the serving host, e.g. "http://stawi.svc:80".
+        owner:
+          type: string
+          title: owner
+          description: |-
+            Subject of the service account that registered the route; empty for
+             operator routes.
+        source:
+          allOf:
+            - $ref: '#/components/schemas/workflow.v1.ConnectRouteSource'
+          title: source
+        createdAt:
+          allOf:
+            - $ref: '#/components/schemas/google.protobuf.Timestamp'
+          title: created_at
+        updatedAt:
+          allOf:
+            - $ref: '#/components/schemas/google.protobuf.Timestamp'
+          title: updated_at
+      title: ConnectRoute
+      additionalProperties: false
+      description: ConnectRoute maps a proto package prefix to the base URL that serves it.
+    workflow.v1.ConnectRouteSource:
+      type: string
+      title: ConnectRouteSource
+      enum:
+        - CONNECT_ROUTE_SOURCE_UNSPECIFIED
+        - CONNECT_ROUTE_SOURCE_REGISTERED
+        - CONNECT_ROUTE_SOURCE_OPERATOR
+      description: ConnectRouteSource says where a connect.call route comes from.
     workflow.v1.CreateWorkflowRequest:
       type: object
       properties:
         dsl:
+          allOf:
+            - $ref: '#/components/schemas/google.protobuf.Struct'
           title: dsl
-          $ref: '#/components/schemas/google.protobuf.Struct'
       title: CreateWorkflowRequest
       additionalProperties: false
     workflow.v1.CreateWorkflowResponse:
       type: object
       properties:
         workflow:
+          allOf:
+            - $ref: '#/components/schemas/workflow.v1.WorkflowDefinition'
           title: workflow
-          $ref: '#/components/schemas/workflow.v1.WorkflowDefinition'
       title: CreateWorkflowResponse
       additionalProperties: false
     workflow.v1.GetWorkflowRequest:
@@ -518,14 +542,29 @@ components:
       type: object
       properties:
         workflow:
+          allOf:
+            - $ref: '#/components/schemas/workflow.v1.WorkflowDefinition'
           title: workflow
-          $ref: '#/components/schemas/workflow.v1.WorkflowDefinition'
         schedules:
           type: array
           items:
             $ref: '#/components/schemas/workflow.v1.ScheduleDefinition'
           title: schedules
       title: GetWorkflowResponse
+      additionalProperties: false
+    workflow.v1.ListConnectRoutesRequest:
+      type: object
+      title: ListConnectRoutesRequest
+      additionalProperties: false
+    workflow.v1.ListConnectRoutesResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/workflow.v1.ConnectRoute'
+          title: items
+      title: ListConnectRoutesResponse
       additionalProperties: false
     workflow.v1.ListWorkflowsRequest:
       type: object
@@ -534,11 +573,13 @@ components:
           type: string
           title: name
         status:
+          allOf:
+            - $ref: '#/components/schemas/workflow.v1.WorkflowStatus'
           title: status
-          $ref: '#/components/schemas/workflow.v1.WorkflowStatus'
         search:
+          allOf:
+            - $ref: '#/components/schemas/common.v1.SearchRequest'
           title: search
-          $ref: '#/components/schemas/common.v1.SearchRequest'
       title: ListWorkflowsRequest
       additionalProperties: false
     workflow.v1.ListWorkflowsResponse:
@@ -550,9 +591,30 @@ components:
             $ref: '#/components/schemas/workflow.v1.WorkflowDefinition'
           title: items
         nextCursor:
+          allOf:
+            - $ref: '#/components/schemas/common.v1.PageCursor'
           title: next_cursor
-          $ref: '#/components/schemas/common.v1.PageCursor'
       title: ListWorkflowsResponse
+      additionalProperties: false
+    workflow.v1.RegisterConnectRouteRequest:
+      type: object
+      properties:
+        prefix:
+          type: string
+          title: prefix
+        baseUrl:
+          type: string
+          title: base_url
+      title: RegisterConnectRouteRequest
+      additionalProperties: false
+    workflow.v1.RegisterConnectRouteResponse:
+      type: object
+      properties:
+        route:
+          allOf:
+            - $ref: '#/components/schemas/workflow.v1.ConnectRoute'
+          title: route
+      title: RegisterConnectRouteResponse
       additionalProperties: false
     workflow.v1.ScheduleDefinition:
       type: object
@@ -577,21 +639,25 @@ components:
           type: boolean
           title: active
         nextFireAt:
+          allOf:
+            - $ref: '#/components/schemas/google.protobuf.Timestamp'
           title: next_fire_at
-          $ref: '#/components/schemas/google.protobuf.Timestamp'
         lastFiredAt:
+          allOf:
+            - $ref: '#/components/schemas/google.protobuf.Timestamp'
           title: last_fired_at
-          $ref: '#/components/schemas/google.protobuf.Timestamp'
         jitterSeconds:
           type: integer
           title: jitter_seconds
           format: int32
         createdAt:
+          allOf:
+            - $ref: '#/components/schemas/google.protobuf.Timestamp'
           title: created_at
-          $ref: '#/components/schemas/google.protobuf.Timestamp'
         updatedAt:
+          allOf:
+            - $ref: '#/components/schemas/google.protobuf.Timestamp'
           title: updated_at
-          $ref: '#/components/schemas/google.protobuf.Timestamp'
         timezone:
           type: string
           title: timezone
@@ -611,26 +677,28 @@ components:
           title: version
           format: int32
         status:
+          allOf:
+            - $ref: '#/components/schemas/workflow.v1.WorkflowStatus'
           title: status
-          $ref: '#/components/schemas/workflow.v1.WorkflowStatus'
         dsl:
+          allOf:
+            - $ref: '#/components/schemas/google.protobuf.Struct'
           title: dsl
-          $ref: '#/components/schemas/google.protobuf.Struct'
         inputSchemaHash:
           type: string
           title: input_schema_hash
         timeoutSeconds:
-          type:
-            - integer
-            - string
+          type: string
           title: timeout_seconds
           format: int64
         createdAt:
+          allOf:
+            - $ref: '#/components/schemas/google.protobuf.Timestamp'
           title: created_at
-          $ref: '#/components/schemas/google.protobuf.Timestamp'
         updatedAt:
+          allOf:
+            - $ref: '#/components/schemas/google.protobuf.Timestamp'
           title: updated_at
-          $ref: '#/components/schemas/google.protobuf.Timestamp'
       title: WorkflowDefinition
       additionalProperties: false
     workflow.v1.WorkflowStatus:

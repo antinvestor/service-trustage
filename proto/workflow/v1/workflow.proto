@@ -144,6 +144,23 @@ service WorkflowService {
       permissions: ["workflow_manage"]
     };
   }
+  // RegisterConnectRoute records the base URL that serves a proto package
+  // prefix for connect.call steps. Trustage calls a route with its own
+  // service token, so only internal service accounts may register, the host
+  // must be on the TRUSTAGE_CONNECT_ROUTE_HOSTS allowlist, and the first
+  // registrant owns the prefix. The owner may re-register (idempotent).
+  rpc RegisterConnectRoute(RegisterConnectRouteRequest) returns (RegisterConnectRouteResponse) {
+    option (common.v1.method_permissions) = {
+      permissions: ["workflow_manage"]
+    };
+  }
+  // ListConnectRoutes lists the connect.call routes in force: the operator's
+  // TRUSTAGE_CONNECT_ROUTES entries and the registered ones.
+  rpc ListConnectRoutes(ListConnectRoutesRequest) returns (ListConnectRoutesResponse) {
+    option (common.v1.method_permissions) = {
+      permissions: ["workflow_view"]
+    };
+  }
 }
 
 enum WorkflowStatus {
@@ -222,4 +239,42 @@ message ArchiveWorkflowRequest {
 
 message ArchiveWorkflowResponse {
   WorkflowDefinition workflow = 1;
+}
+
+// ConnectRouteSource says where a connect.call route comes from.
+enum ConnectRouteSource {
+  CONNECT_ROUTE_SOURCE_UNSPECIFIED = 0;
+  // Registered by a calling service through RegisterConnectRoute.
+  CONNECT_ROUTE_SOURCE_REGISTERED = 1;
+  // Configured by the operator in TRUSTAGE_CONNECT_ROUTES; takes precedence.
+  CONNECT_ROUTE_SOURCE_OPERATOR = 2;
+}
+
+// ConnectRoute maps a proto package prefix to the base URL that serves it.
+message ConnectRoute {
+  // Proto package prefix ending in ".", e.g. "stawi.v1.".
+  string prefix = 1;
+  // Absolute http(s) URL of the serving host, e.g. "http://stawi.svc:80".
+  string base_url = 2;
+  // Subject of the service account that registered the route; empty for
+  // operator routes.
+  string owner = 3;
+  ConnectRouteSource source = 4;
+  google.protobuf.Timestamp created_at = 5;
+  google.protobuf.Timestamp updated_at = 6;
+}
+
+message RegisterConnectRouteRequest {
+  string prefix = 1;
+  string base_url = 2;
+}
+
+message RegisterConnectRouteResponse {
+  ConnectRoute route = 1;
+}
+
+message ListConnectRoutesRequest {}
+
+message ListConnectRoutesResponse {
+  repeated ConnectRoute items = 1;
 }

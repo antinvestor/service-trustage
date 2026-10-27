@@ -32,4 +32,14 @@ var (
 	ErrMappingNotFound         = errors.New("mapping not found")
 	ErrDSLValidationFailed     = errors.New("DSL validation failed")
 	ErrTriggerNotFound         = errors.New("trigger binding not found")
+
+	// ErrConnectRouteInvalid: the prefix or base URL of a route registration is malformed.
+	ErrConnectRouteInvalid = errors.New("invalid connect route")
+	// ErrConnectRouteForbidden: the caller may not register this route (not
+	// an internal service account, host not allowlisted, or the prefix or an
+	// overlapping one belongs to another service).
+	ErrConnectRouteForbidden = errors.New("connect route registration refused")
+	// ErrConnectRouteOperatorConflict: the prefix overlaps an operator route
+	// in TRUSTAGE_CONNECT_ROUTES with a different target.
+	ErrConnectRouteOperatorConflict = errors.New("connect route conflicts with an operator route")
 )

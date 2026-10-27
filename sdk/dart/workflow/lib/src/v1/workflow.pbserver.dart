@@ -31,6 +31,10 @@ abstract class WorkflowServiceBase extends $pb.GeneratedService {
       $pb.ServerContext ctx, $3.ActivateWorkflowRequest request);
   $async.Future<$3.ArchiveWorkflowResponse> archiveWorkflow(
       $pb.ServerContext ctx, $3.ArchiveWorkflowRequest request);
+  $async.Future<$3.RegisterConnectRouteResponse> registerConnectRoute(
+      $pb.ServerContext ctx, $3.RegisterConnectRouteRequest request);
+  $async.Future<$3.ListConnectRoutesResponse> listConnectRoutes(
+      $pb.ServerContext ctx, $3.ListConnectRoutesRequest request);
 
   $pb.GeneratedMessage createRequest($core.String methodName) {
     switch (methodName) {
@@ -44,6 +48,10 @@ abstract class WorkflowServiceBase extends $pb.GeneratedService {
         return $3.ActivateWorkflowRequest();
       case 'ArchiveWorkflow':
         return $3.ArchiveWorkflowRequest();
+      case 'RegisterConnectRoute':
+        return $3.RegisterConnectRouteRequest();
+      case 'ListConnectRoutes':
+        return $3.ListConnectRoutesRequest();
       default:
         throw $core.ArgumentError('Unknown method: $methodName');
     }
@@ -62,6 +70,11 @@ abstract class WorkflowServiceBase extends $pb.GeneratedService {
         return activateWorkflow(ctx, request as $3.ActivateWorkflowRequest);
       case 'ArchiveWorkflow':
         return archiveWorkflow(ctx, request as $3.ArchiveWorkflowRequest);
+      case 'RegisterConnectRoute':
+        return registerConnectRoute(
+            ctx, request as $3.RegisterConnectRouteRequest);
+      case 'ListConnectRoutes':
+        return listConnectRoutes(ctx, request as $3.ListConnectRoutesRequest);
       default:
         throw $core.ArgumentError('Unknown method: $methodName');
     }

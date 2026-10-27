@@ -1,6 +1,6 @@
 name: antinvestor_api_workflow
 description: Dart client library for Ant Investor Workflow Service
-version: 0.2.0
+version: 0.2.1
 repository: https://github.com/antinvestor/service-trustage
 homepage: https://github.com/antinvestor/service-trustage
 issue_tracker: https://github.com/antinvestor/service-trustage/issues

@@ -1342,9 +1342,12 @@ Call-step inputs and `signal_send` resolve `{{ metadata.instance_id }}`,
 ### 19.2 Calling Platform Services: `connect.call`
 
 `connect.call` makes a Connect unary JSON call to `<base>/<service>/<rpc>`
-through frame's HTTP client (workload token). `TRUSTAGE_CONNECT_ROUTES`
-(`<service-or-package-prefix>=<base URL>,...`, longest prefix wins) is the
-only source of base URLs; a service without a route fails without retry.
+through frame's HTTP client (workload token). Base URLs come from the
+operator's `TRUSTAGE_CONNECT_ROUTES` (`<service-or-package-prefix>=<base
+URL>,...`) first, then from routes calling services registered through
+`WorkflowService.RegisterConnectRoute` (internal service accounts only,
+allowlisted hosts, first registrant owns a prefix); longest prefix wins within
+each. A service without a route fails without retry.
 Connect codes `unavailable`, `deadline_exceeded`, `resource_exhausted`,
 `aborted`, `internal` and `unknown` retry; other codes fail the step. See
 `docs/ADAPTERS.md`.

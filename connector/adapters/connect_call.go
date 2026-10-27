@@ -113,18 +113,50 @@ func (r ConnectRoutes) Resolve(service string) (string, bool) {
 }
 
 // ConnectCallAdapter makes a Connect unary call with the JSON codec to a
-// service on an operator-configured route. Requests go through the frame
-// HTTP client, so they carry the service's workload token. Only configured
-// base URLs are ever called, which is why the private-network block that
-// guards user-supplied URLs does not apply.
+// service on a known route. Requests go through the frame HTTP client, so
+// they carry the service's workload token. Routes come from the operator's
+// TRUSTAGE_CONNECT_ROUTES first and then from routes calling services
+// registered (host-allowlisted at registration). Only those base URLs are
+// ever called, which is why the private-network block that guards
+// user-supplied URLs does not apply.
 type ConnectCallAdapter struct {
-	client *http.Client
-	routes ConnectRoutes
+	client     *http.Client
+	routes     ConnectRoutes
+	registered ConnectRouteSource
 }
 
-// NewConnectCallAdapter creates a ConnectCallAdapter.
-func NewConnectCallAdapter(client *http.Client, routes ConnectRoutes) *ConnectCallAdapter {
-	return &ConnectCallAdapter{client: client, routes: routes}
+// ConnectCallOption configures a ConnectCallAdapter.
+type ConnectCallOption func(*ConnectCallAdapter)
+
+// WithRegisteredConnectRoutes adds the routes calling services registered,
+// consulted only when no operator route matches.
+func WithRegisteredConnectRoutes(source ConnectRouteSource) ConnectCallOption {
+	return func(a *ConnectCallAdapter) { a.registered = source }
+}
+
+// NewConnectCallAdapter creates a ConnectCallAdapter. routes are the
+// operator's routes and always take precedence.
+func NewConnectCallAdapter(client *http.Client, routes ConnectRoutes, opts ...ConnectCallOption) *ConnectCallAdapter {
+	a := &ConnectCallAdapter{client: client, routes: routes}
+	for _, opt := range opts {
+		opt(a)
+	}
+
+	return a
+}
+
+// resolve returns the base URL serving service: the longest operator
+// prefix, else the longest registered prefix.
+func (a *ConnectCallAdapter) resolve(ctx context.Context, service string) (string, bool, error) {
+	if base, ok := a.routes.Resolve(service); ok {
+		return base, true, nil
+	}
+
+	if a.registered == nil {
+		return "", false, nil
+	}
+
+	return a.registered.ResolveConnectRoute(ctx, service)
 }
 
 func (a *ConnectCallAdapter) Type() string        { return connectCallType }
@@ -189,12 +221,20 @@ func (a *ConnectCallAdapter) Execute(
 		return nil, &connector.ExecutionError{Class: connector.ErrorFatal, Code: "INVALID_INPUT", Message: err.Error()}
 	}
 
-	base, ok := a.routes.Resolve(service)
+	base, ok, err := a.resolve(ctx, service)
+	if err != nil {
+		return nil, &connector.ExecutionError{
+			Class:   connector.ErrorExternalDependency,
+			Code:    "CONNECT_ROUTES_UNAVAILABLE",
+			Message: fmt.Sprintf("load registered connect routes: %v", err),
+		}
+	}
+
 	if !ok {
 		return nil, &connector.ExecutionError{
 			Class:   connector.ErrorFatal,
 			Code:    "CONNECT_NO_ROUTE",
-			Message: fmt.Sprintf("no TRUSTAGE_CONNECT_ROUTES entry serves %s", service),
+			Message: fmt.Sprintf("no TRUSTAGE_CONNECT_ROUTES entry or registered connect route serves %s", service),
 		}
 	}
 

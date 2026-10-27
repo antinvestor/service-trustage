@@ -1037,6 +1037,376 @@ class ArchiveWorkflowResponse extends $pb.GeneratedMessage {
   WorkflowDefinition ensureWorkflow() => $_ensure(0);
 }
 
+/// ConnectRoute maps a proto package prefix to the base URL that serves it.
+class ConnectRoute extends $pb.GeneratedMessage {
+  factory ConnectRoute({
+    $core.String? prefix,
+    $core.String? baseUrl,
+    $core.String? owner,
+    ConnectRouteSource? source,
+    $1.Timestamp? createdAt,
+    $1.Timestamp? updatedAt,
+  }) {
+    final result = ConnectRoute._();
+    if (prefix != null) result.prefix = prefix;
+    if (baseUrl != null) result.baseUrl = baseUrl;
+    if (owner != null) result.owner = owner;
+    if (source != null) result.source = source;
+    if (createdAt != null) result.createdAt = createdAt;
+    if (updatedAt != null) result.updatedAt = updatedAt;
+    return result;
+  }
+
+  ConnectRoute._();
+
+  factory ConnectRoute.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      ConnectRoute()..mergeFromBuffer(data, registry);
+  factory ConnectRoute.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      ConnectRoute()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'ConnectRoute',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'workflow.v1'),
+      createEmptyInstance: ConnectRoute.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'prefix')
+    ..aOS(2, _omitFieldNames ? '' : 'baseUrl')
+    ..aOS(3, _omitFieldNames ? '' : 'owner')
+    ..aE<ConnectRouteSource>(4, _omitFieldNames ? '' : 'source',
+        enumValues: ConnectRouteSource.values)
+    ..aOM<$1.Timestamp>(5, _omitFieldNames ? '' : 'createdAt',
+        subBuilder: $1.Timestamp.$_createMessage)
+    ..aOM<$1.Timestamp>(6, _omitFieldNames ? '' : 'updatedAt',
+        subBuilder: $1.Timestamp.$_createMessage)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  ConnectRoute clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  ConnectRoute copyWith(void Function(ConnectRoute) updates) =>
+      super.copyWith((message) => updates(message as ConnectRoute))
+          as ConnectRoute;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use ConnectRoute() / ConnectRoute.new instead')
+  static ConnectRoute create() => ConnectRoute._();
+  static $pb.GeneratedMessage $_createMessage() => ConnectRoute._();
+  @$core.override
+  ConnectRoute createEmptyInstance() => ConnectRoute._();
+  @$core.pragma('dart2js:noInline')
+  static ConnectRoute getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<ConnectRoute>(
+          ConnectRoute.$_createMessage);
+  static ConnectRoute? _defaultInstance;
+
+  /// Proto package prefix ending in ".", e.g. "stawi.v1.".
+  @$pb.TagNumber(1)
+  $core.String get prefix => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set prefix($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasPrefix() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearPrefix() => $_clearField(1);
+
+  /// Absolute http(s) URL of the serving host, e.g. "http://stawi.svc:80".
+  @$pb.TagNumber(2)
+  $core.String get baseUrl => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set baseUrl($core.String value) => $_setString(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasBaseUrl() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearBaseUrl() => $_clearField(2);
+
+  /// Subject of the service account that registered the route; empty for
+  /// operator routes.
+  @$pb.TagNumber(3)
+  $core.String get owner => $_getSZ(2);
+  @$pb.TagNumber(3)
+  set owner($core.String value) => $_setString(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasOwner() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearOwner() => $_clearField(3);
+
+  @$pb.TagNumber(4)
+  ConnectRouteSource get source => $_getN(3);
+  @$pb.TagNumber(4)
+  set source(ConnectRouteSource value) => $_setField(4, value);
+  @$pb.TagNumber(4)
+  $core.bool hasSource() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearSource() => $_clearField(4);
+
+  @$pb.TagNumber(5)
+  $1.Timestamp get createdAt => $_getN(4);
+  @$pb.TagNumber(5)
+  set createdAt($1.Timestamp value) => $_setField(5, value);
+  @$pb.TagNumber(5)
+  $core.bool hasCreatedAt() => $_has(4);
+  @$pb.TagNumber(5)
+  void clearCreatedAt() => $_clearField(5);
+  @$pb.TagNumber(5)
+  $1.Timestamp ensureCreatedAt() => $_ensure(4);
+
+  @$pb.TagNumber(6)
+  $1.Timestamp get updatedAt => $_getN(5);
+  @$pb.TagNumber(6)
+  set updatedAt($1.Timestamp value) => $_setField(6, value);
+  @$pb.TagNumber(6)
+  $core.bool hasUpdatedAt() => $_has(5);
+  @$pb.TagNumber(6)
+  void clearUpdatedAt() => $_clearField(6);
+  @$pb.TagNumber(6)
+  $1.Timestamp ensureUpdatedAt() => $_ensure(5);
+}
+
+class RegisterConnectRouteRequest extends $pb.GeneratedMessage {
+  factory RegisterConnectRouteRequest({
+    $core.String? prefix,
+    $core.String? baseUrl,
+  }) {
+    final result = RegisterConnectRouteRequest._();
+    if (prefix != null) result.prefix = prefix;
+    if (baseUrl != null) result.baseUrl = baseUrl;
+    return result;
+  }
+
+  RegisterConnectRouteRequest._();
+
+  factory RegisterConnectRouteRequest.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      RegisterConnectRouteRequest()..mergeFromBuffer(data, registry);
+  factory RegisterConnectRouteRequest.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      RegisterConnectRouteRequest()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'RegisterConnectRouteRequest',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'workflow.v1'),
+      createEmptyInstance: RegisterConnectRouteRequest.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'prefix')
+    ..aOS(2, _omitFieldNames ? '' : 'baseUrl')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  RegisterConnectRouteRequest clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  RegisterConnectRouteRequest copyWith(
+          void Function(RegisterConnectRouteRequest) updates) =>
+      super.copyWith(
+              (message) => updates(message as RegisterConnectRouteRequest))
+          as RegisterConnectRouteRequest;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated(
+      'Use RegisterConnectRouteRequest() / RegisterConnectRouteRequest.new instead')
+  static RegisterConnectRouteRequest create() =>
+      RegisterConnectRouteRequest._();
+  static $pb.GeneratedMessage $_createMessage() =>
+      RegisterConnectRouteRequest._();
+  @$core.override
+  RegisterConnectRouteRequest createEmptyInstance() =>
+      RegisterConnectRouteRequest._();
+  @$core.pragma('dart2js:noInline')
+  static RegisterConnectRouteRequest getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<RegisterConnectRouteRequest>(
+          RegisterConnectRouteRequest.$_createMessage);
+  static RegisterConnectRouteRequest? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get prefix => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set prefix($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasPrefix() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearPrefix() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.String get baseUrl => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set baseUrl($core.String value) => $_setString(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasBaseUrl() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearBaseUrl() => $_clearField(2);
+}
+
+class RegisterConnectRouteResponse extends $pb.GeneratedMessage {
+  factory RegisterConnectRouteResponse({
+    ConnectRoute? route,
+  }) {
+    final result = RegisterConnectRouteResponse._();
+    if (route != null) result.route = route;
+    return result;
+  }
+
+  RegisterConnectRouteResponse._();
+
+  factory RegisterConnectRouteResponse.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      RegisterConnectRouteResponse()..mergeFromBuffer(data, registry);
+  factory RegisterConnectRouteResponse.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      RegisterConnectRouteResponse()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'RegisterConnectRouteResponse',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'workflow.v1'),
+      createEmptyInstance: RegisterConnectRouteResponse.$_createMessage)
+    ..aOM<ConnectRoute>(1, _omitFieldNames ? '' : 'route',
+        subBuilder: ConnectRoute.$_createMessage)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  RegisterConnectRouteResponse clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  RegisterConnectRouteResponse copyWith(
+          void Function(RegisterConnectRouteResponse) updates) =>
+      super.copyWith(
+              (message) => updates(message as RegisterConnectRouteResponse))
+          as RegisterConnectRouteResponse;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated(
+      'Use RegisterConnectRouteResponse() / RegisterConnectRouteResponse.new instead')
+  static RegisterConnectRouteResponse create() =>
+      RegisterConnectRouteResponse._();
+  static $pb.GeneratedMessage $_createMessage() =>
+      RegisterConnectRouteResponse._();
+  @$core.override
+  RegisterConnectRouteResponse createEmptyInstance() =>
+      RegisterConnectRouteResponse._();
+  @$core.pragma('dart2js:noInline')
+  static RegisterConnectRouteResponse getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<RegisterConnectRouteResponse>(
+          RegisterConnectRouteResponse.$_createMessage);
+  static RegisterConnectRouteResponse? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  ConnectRoute get route => $_getN(0);
+  @$pb.TagNumber(1)
+  set route(ConnectRoute value) => $_setField(1, value);
+  @$pb.TagNumber(1)
+  $core.bool hasRoute() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearRoute() => $_clearField(1);
+  @$pb.TagNumber(1)
+  ConnectRoute ensureRoute() => $_ensure(0);
+}
+
+class ListConnectRoutesRequest extends $pb.GeneratedMessage {
+  factory ListConnectRoutesRequest() => ListConnectRoutesRequest._();
+
+  ListConnectRoutesRequest._();
+
+  factory ListConnectRoutesRequest.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      ListConnectRoutesRequest()..mergeFromBuffer(data, registry);
+  factory ListConnectRoutesRequest.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      ListConnectRoutesRequest()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'ListConnectRoutesRequest',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'workflow.v1'),
+      createEmptyInstance: ListConnectRoutesRequest.$_createMessage)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  ListConnectRoutesRequest clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  ListConnectRoutesRequest copyWith(
+          void Function(ListConnectRoutesRequest) updates) =>
+      super.copyWith((message) => updates(message as ListConnectRoutesRequest))
+          as ListConnectRoutesRequest;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated(
+      'Use ListConnectRoutesRequest() / ListConnectRoutesRequest.new instead')
+  static ListConnectRoutesRequest create() => ListConnectRoutesRequest._();
+  static $pb.GeneratedMessage $_createMessage() => ListConnectRoutesRequest._();
+  @$core.override
+  ListConnectRoutesRequest createEmptyInstance() =>
+      ListConnectRoutesRequest._();
+  @$core.pragma('dart2js:noInline')
+  static ListConnectRoutesRequest getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<ListConnectRoutesRequest>(
+          ListConnectRoutesRequest.$_createMessage);
+  static ListConnectRoutesRequest? _defaultInstance;
+}
+
+class ListConnectRoutesResponse extends $pb.GeneratedMessage {
+  factory ListConnectRoutesResponse({
+    $core.Iterable<ConnectRoute>? items,
+  }) {
+    final result = ListConnectRoutesResponse._();
+    if (items != null) result.items.addAll(items);
+    return result;
+  }
+
+  ListConnectRoutesResponse._();
+
+  factory ListConnectRoutesResponse.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      ListConnectRoutesResponse()..mergeFromBuffer(data, registry);
+  factory ListConnectRoutesResponse.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      ListConnectRoutesResponse()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'ListConnectRoutesResponse',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'workflow.v1'),
+      createEmptyInstance: ListConnectRoutesResponse.$_createMessage)
+    ..pPM<ConnectRoute>(1, _omitFieldNames ? '' : 'items',
+        subBuilder: ConnectRoute.$_createMessage)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  ListConnectRoutesResponse clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  ListConnectRoutesResponse copyWith(
+          void Function(ListConnectRoutesResponse) updates) =>
+      super.copyWith((message) => updates(message as ListConnectRoutesResponse))
+          as ListConnectRoutesResponse;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated(
+      'Use ListConnectRoutesResponse() / ListConnectRoutesResponse.new instead')
+  static ListConnectRoutesResponse create() => ListConnectRoutesResponse._();
+  static $pb.GeneratedMessage $_createMessage() =>
+      ListConnectRoutesResponse._();
+  @$core.override
+  ListConnectRoutesResponse createEmptyInstance() =>
+      ListConnectRoutesResponse._();
+  @$core.pragma('dart2js:noInline')
+  static ListConnectRoutesResponse getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<ListConnectRoutesResponse>(
+          ListConnectRoutesResponse.$_createMessage);
+  static ListConnectRoutesResponse? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $pb.PbList<ConnectRoute> get items => $_getList(0);
+}
+
 class WorkflowServiceApi {
   final $pb.RpcClient _client;
 
@@ -1062,6 +1432,23 @@ class WorkflowServiceApi {
           $pb.ClientContext? ctx, ArchiveWorkflowRequest request) =>
       _client.invoke<ArchiveWorkflowResponse>(ctx, 'WorkflowService',
           'ArchiveWorkflow', request, ArchiveWorkflowResponse());
+
+  /// RegisterConnectRoute records the base URL that serves a proto package
+  /// prefix for connect.call steps. Trustage calls a route with its own
+  /// service token, so only internal service accounts may register, the host
+  /// must be on the TRUSTAGE_CONNECT_ROUTE_HOSTS allowlist, and the first
+  /// registrant owns the prefix. The owner may re-register (idempotent).
+  $async.Future<RegisterConnectRouteResponse> registerConnectRoute(
+          $pb.ClientContext? ctx, RegisterConnectRouteRequest request) =>
+      _client.invoke<RegisterConnectRouteResponse>(ctx, 'WorkflowService',
+          'RegisterConnectRoute', request, RegisterConnectRouteResponse());
+
+  /// ListConnectRoutes lists the connect.call routes in force: the operator's
+  /// TRUSTAGE_CONNECT_ROUTES entries and the registered ones.
+  $async.Future<ListConnectRoutesResponse> listConnectRoutes(
+          $pb.ClientContext? ctx, ListConnectRoutesRequest request) =>
+      _client.invoke<ListConnectRoutesResponse>(ctx, 'WorkflowService',
+          'ListConnectRoutes', request, ListConnectRoutesResponse());
 }
 
 const $core.bool _omitFieldNames =
