@@ -153,13 +153,24 @@ func main() { //nolint:funlen,gocyclo,gocognit,cyclop // main wires roles, queue
 	signalRouteRepo := repository.NewSignalRouteRepository(dbPool)
 	retryPolicyRepo := repository.NewRetryPolicyRepository(dbPool)
 	scheduleRepo := repository.NewScheduleRepository(dbPool)
+	connectRouteRepo := repository.NewConnectRouteRepository(dbPool)
 
 	httpClient := svc.HTTPClientManager().Client(ctx)
 	connectRoutes, routesErr := adapters.ParseConnectRoutes(cfg.ConnectRoutes)
 	if routesErr != nil {
 		log.WithError(routesErr).Fatal("invalid TRUSTAGE_CONNECT_ROUTES")
 	}
-	registry := setupConnectorRegistry(httpClient, connectRoutes)
+	connectRouteBiz, routeBizErr := business.NewConnectRouteBusiness(
+		connectRouteRepo, connectRoutes, cfg.ConnectRouteHosts,
+	)
+	if routeBizErr != nil {
+		log.WithError(routeBizErr).Fatal("invalid TRUSTAGE_CONNECT_ROUTE_HOSTS")
+	}
+	registeredRoutes := adapters.NewCachedConnectRouteSource(
+		registeredConnectRouteLoader(connectRouteRepo),
+		adapters.WithConnectRouteTTL(time.Duration(cfg.ConnectRouteCacheTTLSeconds)*time.Second),
+	)
+	registry := setupConnectorRegistry(httpClient, connectRoutes, registeredRoutes)
 
 	rawCache, cacheErr := appcache.SetupCache(cfg.ValkeyCacheURL, cfg.CacheRequireValkey)
 	if cacheErr != nil {
@@ -372,7 +383,9 @@ func main() { //nolint:funlen,gocyclo,gocognit,cyclop // main wires roles, queue
 
 		formHandler := handlers.NewFormHandler(eventLogRepo, metrics, formRateLimiter, outboxPub)
 		webhookReceiveHandler := handlers.NewWebhookReceiveHandler(eventLogRepo, metrics, webhookRateLimiter, outboxPub)
-		workflowServer := handlers.NewWorkflowConnectServer(workflowBiz)
+		workflowServer := handlers.NewWorkflowConnectServer(
+			workflowBiz, handlers.WithConnectRouteBusiness(connectRouteBiz),
+		)
 		eventServer := handlers.NewEventConnectServer(eventLogRepo, auditRepo, metrics, eventRateLimiter, outboxPub)
 		runtimeServer := handlers.NewRuntimeConnectServer(
 			instanceRepo, execRepo, outputRepo, auditRepo, scopeRepo, signalWaitRepo, signalMsgRepo, engine,
@@ -540,13 +553,36 @@ func multiPermissionPublisher(
 	}
 }
 
-func setupConnectorRegistry(httpClient *http.Client, connectRoutes adapters.ConnectRoutes) *connector.Registry {
+// registeredConnectRouteLoader reads the routes calling services registered.
+func registeredConnectRouteLoader(repo repository.ConnectRouteRepository) adapters.ConnectRouteLoader {
+	return func(ctx context.Context) (adapters.ConnectRoutes, error) {
+		rows, err := repo.ListAll(ctx)
+		if err != nil {
+			return nil, err
+		}
+
+		routes := make(adapters.ConnectRoutes, 0, len(rows))
+		for _, row := range rows {
+			routes = append(routes, adapters.ConnectRoute{Prefix: row.Prefix, BaseURL: row.BaseURL})
+		}
+
+		return routes, nil
+	}
+}
+
+func setupConnectorRegistry(
+	httpClient *http.Client,
+	connectRoutes adapters.ConnectRoutes,
+	registeredRoutes adapters.ConnectRouteSource,
+) *connector.Registry {
 	registry := connector.NewRegistry()
 
 	allAdapters := []connector.Adapter{
 		adapters.NewWebhookAdapter(httpClient),
 		adapters.NewHTTPAdapter(httpClient),
-		adapters.NewConnectCallAdapter(httpClient, connectRoutes),
+		adapters.NewConnectCallAdapter(
+			httpClient, connectRoutes, adapters.WithRegisteredConnectRoutes(registeredRoutes),
+		),
 		adapters.NewNotificationSendAdapter(httpClient),
 		adapters.NewNotificationStatusAdapter(httpClient),
 		adapters.NewPaymentInitiateAdapter(httpClient),

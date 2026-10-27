@@ -39,6 +39,22 @@ final $typed_data.Uint8List workflowStatusDescriptor = $convert.base64Decode(
     'JLRkxPV19TVEFUVVNfRFJBRlQQARIaChZXT1JLRkxPV19TVEFUVVNfQUNUSVZFEAISHAoYV09S'
     'S0ZMT1dfU1RBVFVTX0FSQ0hJVkVEEAM=');
 
+@$core.Deprecated('Use connectRouteSourceDescriptor instead')
+const ConnectRouteSource$json = {
+  '1': 'ConnectRouteSource',
+  '2': [
+    {'1': 'CONNECT_ROUTE_SOURCE_UNSPECIFIED', '2': 0},
+    {'1': 'CONNECT_ROUTE_SOURCE_REGISTERED', '2': 1},
+    {'1': 'CONNECT_ROUTE_SOURCE_OPERATOR', '2': 2},
+  ],
+};
+
+/// Descriptor for `ConnectRouteSource`. Decode as a `google.protobuf.EnumDescriptorProto`.
+final $typed_data.Uint8List connectRouteSourceDescriptor = $convert.base64Decode(
+    'ChJDb25uZWN0Um91dGVTb3VyY2USJAogQ09OTkVDVF9ST1VURV9TT1VSQ0VfVU5TUEVDSUZJRU'
+    'QQABIjCh9DT05ORUNUX1JPVVRFX1NPVVJDRV9SRUdJU1RFUkVEEAESIQodQ09OTkVDVF9ST1VU'
+    'RV9TT1VSQ0VfT1BFUkFUT1IQAg==');
+
 @$core.Deprecated('Use workflowDefinitionDescriptor instead')
 const WorkflowDefinition$json = {
   '1': 'WorkflowDefinition',
@@ -360,6 +376,114 @@ final $typed_data.Uint8List archiveWorkflowResponseDescriptor =
         'ChdBcmNoaXZlV29ya2Zsb3dSZXNwb25zZRI7Cgh3b3JrZmxvdxgBIAEoCzIfLndvcmtmbG93Ln'
         'YxLldvcmtmbG93RGVmaW5pdGlvblIId29ya2Zsb3c=');
 
+@$core.Deprecated('Use connectRouteDescriptor instead')
+const ConnectRoute$json = {
+  '1': 'ConnectRoute',
+  '2': [
+    {'1': 'prefix', '3': 1, '4': 1, '5': 9, '10': 'prefix'},
+    {'1': 'base_url', '3': 2, '4': 1, '5': 9, '10': 'baseUrl'},
+    {'1': 'owner', '3': 3, '4': 1, '5': 9, '10': 'owner'},
+    {
+      '1': 'source',
+      '3': 4,
+      '4': 1,
+      '5': 14,
+      '6': '.workflow.v1.ConnectRouteSource',
+      '10': 'source'
+    },
+    {
+      '1': 'created_at',
+      '3': 5,
+      '4': 1,
+      '5': 11,
+      '6': '.google.protobuf.Timestamp',
+      '10': 'createdAt'
+    },
+    {
+      '1': 'updated_at',
+      '3': 6,
+      '4': 1,
+      '5': 11,
+      '6': '.google.protobuf.Timestamp',
+      '10': 'updatedAt'
+    },
+  ],
+};
+
+/// Descriptor for `ConnectRoute`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List connectRouteDescriptor = $convert.base64Decode(
+    'CgxDb25uZWN0Um91dGUSFgoGcHJlZml4GAEgASgJUgZwcmVmaXgSGQoIYmFzZV91cmwYAiABKA'
+    'lSB2Jhc2VVcmwSFAoFb3duZXIYAyABKAlSBW93bmVyEjcKBnNvdXJjZRgEIAEoDjIfLndvcmtm'
+    'bG93LnYxLkNvbm5lY3RSb3V0ZVNvdXJjZVIGc291cmNlEjkKCmNyZWF0ZWRfYXQYBSABKAsyGi'
+    '5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wUgljcmVhdGVkQXQSOQoKdXBkYXRlZF9hdBgGIAEo'
+    'CzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXBSCXVwZGF0ZWRBdA==');
+
+@$core.Deprecated('Use registerConnectRouteRequestDescriptor instead')
+const RegisterConnectRouteRequest$json = {
+  '1': 'RegisterConnectRouteRequest',
+  '2': [
+    {'1': 'prefix', '3': 1, '4': 1, '5': 9, '10': 'prefix'},
+    {'1': 'base_url', '3': 2, '4': 1, '5': 9, '10': 'baseUrl'},
+  ],
+};
+
+/// Descriptor for `RegisterConnectRouteRequest`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List registerConnectRouteRequestDescriptor =
+    $convert.base64Decode(
+        'ChtSZWdpc3RlckNvbm5lY3RSb3V0ZVJlcXVlc3QSFgoGcHJlZml4GAEgASgJUgZwcmVmaXgSGQ'
+        'oIYmFzZV91cmwYAiABKAlSB2Jhc2VVcmw=');
+
+@$core.Deprecated('Use registerConnectRouteResponseDescriptor instead')
+const RegisterConnectRouteResponse$json = {
+  '1': 'RegisterConnectRouteResponse',
+  '2': [
+    {
+      '1': 'route',
+      '3': 1,
+      '4': 1,
+      '5': 11,
+      '6': '.workflow.v1.ConnectRoute',
+      '10': 'route'
+    },
+  ],
+};
+
+/// Descriptor for `RegisterConnectRouteResponse`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List registerConnectRouteResponseDescriptor =
+    $convert.base64Decode(
+        'ChxSZWdpc3RlckNvbm5lY3RSb3V0ZVJlc3BvbnNlEi8KBXJvdXRlGAEgASgLMhkud29ya2Zsb3'
+        'cudjEuQ29ubmVjdFJvdXRlUgVyb3V0ZQ==');
+
+@$core.Deprecated('Use listConnectRoutesRequestDescriptor instead')
+const ListConnectRoutesRequest$json = {
+  '1': 'ListConnectRoutesRequest',
+};
+
+/// Descriptor for `ListConnectRoutesRequest`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List listConnectRoutesRequestDescriptor =
+    $convert.base64Decode('ChhMaXN0Q29ubmVjdFJvdXRlc1JlcXVlc3Q=');
+
+@$core.Deprecated('Use listConnectRoutesResponseDescriptor instead')
+const ListConnectRoutesResponse$json = {
+  '1': 'ListConnectRoutesResponse',
+  '2': [
+    {
+      '1': 'items',
+      '3': 1,
+      '4': 3,
+      '5': 11,
+      '6': '.workflow.v1.ConnectRoute',
+      '10': 'items'
+    },
+  ],
+};
+
+/// Descriptor for `ListConnectRoutesResponse`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List listConnectRoutesResponseDescriptor =
+    $convert.base64Decode(
+        'ChlMaXN0Q29ubmVjdFJvdXRlc1Jlc3BvbnNlEi8KBWl0ZW1zGAEgAygLMhkud29ya2Zsb3cudj'
+        'EuQ29ubmVjdFJvdXRlUgVpdGVtcw==');
+
 const $core.Map<$core.String, $core.dynamic> WorkflowServiceBase$json = {
   '1': 'WorkflowService',
   '2': [
@@ -393,6 +517,18 @@ const $core.Map<$core.String, $core.dynamic> WorkflowServiceBase$json = {
       '3': '.workflow.v1.ArchiveWorkflowResponse',
       '4': {}
     },
+    {
+      '1': 'RegisterConnectRoute',
+      '2': '.workflow.v1.RegisterConnectRouteRequest',
+      '3': '.workflow.v1.RegisterConnectRouteResponse',
+      '4': {}
+    },
+    {
+      '1': 'ListConnectRoutes',
+      '2': '.workflow.v1.ListConnectRoutesRequest',
+      '3': '.workflow.v1.ListConnectRoutesResponse',
+      '4': {}
+    },
   ],
   '3': {},
 };
@@ -419,6 +555,12 @@ const $core.Map<$core.String, $core.Map<$core.String, $core.dynamic>>
   '.workflow.v1.ActivateWorkflowResponse': ActivateWorkflowResponse$json,
   '.workflow.v1.ArchiveWorkflowRequest': ArchiveWorkflowRequest$json,
   '.workflow.v1.ArchiveWorkflowResponse': ArchiveWorkflowResponse$json,
+  '.workflow.v1.RegisterConnectRouteRequest': RegisterConnectRouteRequest$json,
+  '.workflow.v1.RegisterConnectRouteResponse':
+      RegisterConnectRouteResponse$json,
+  '.workflow.v1.ConnectRoute': ConnectRoute$json,
+  '.workflow.v1.ListConnectRoutesRequest': ListConnectRoutesRequest$json,
+  '.workflow.v1.ListConnectRoutesResponse': ListConnectRoutesResponse$json,
 };
 
 /// Descriptor for `WorkflowService`. Decode as a `google.protobuf.ServiceDescriptorProto`.
@@ -433,18 +575,23 @@ final $typed_data.Uint8List workflowServiceDescriptor = $convert.base64Decode(
     'JrZmxvd1JlcXVlc3QaJS53b3JrZmxvdy52MS5BY3RpdmF0ZVdvcmtmbG93UmVzcG9uc2UiFYK1'
     'GBEKD3dvcmtmbG93X21hbmFnZRJzCg9BcmNoaXZlV29ya2Zsb3cSIy53b3JrZmxvdy52MS5Bcm'
     'NoaXZlV29ya2Zsb3dSZXF1ZXN0GiQud29ya2Zsb3cudjEuQXJjaGl2ZVdvcmtmbG93UmVzcG9u'
-    'c2UiFYK1GBEKD3dvcmtmbG93X21hbmFnZRqLBoK1GIYGChBzZXJ2aWNlX3RydXN0YWdlEgxldm'
-    'VudF9pbmdlc3QSDXdvcmtmbG93X3ZpZXcSD3dvcmtmbG93X21hbmFnZRINaW5zdGFuY2Vfdmll'
-    'dxIOaW5zdGFuY2VfcmV0cnkSDmV4ZWN1dGlvbl92aWV3Eg9leGVjdXRpb25fcmV0cnkSEGV4ZW'
-    'N1dGlvbl9yZXN1bWUSC3NpZ25hbF9zZW5kGo8BCAESDGV2ZW50X2luZ2VzdBINd29ya2Zsb3df'
-    'dmlldxIPd29ya2Zsb3dfbWFuYWdlEg1pbnN0YW5jZV92aWV3Eg5pbnN0YW5jZV9yZXRyeRIOZX'
-    'hlY3V0aW9uX3ZpZXcSD2V4ZWN1dGlvbl9yZXRyeRIQZXhlY3V0aW9uX3Jlc3VtZRILc2lnbmFs'
-    'X3NlbmQajwEIAhIMZXZlbnRfaW5nZXN0Eg13b3JrZmxvd192aWV3Eg93b3JrZmxvd19tYW5hZ2'
-    'USDWluc3RhbmNlX3ZpZXcSDmluc3RhbmNlX3JldHJ5Eg5leGVjdXRpb25fdmlldxIPZXhlY3V0'
-    'aW9uX3JldHJ5EhBleGVjdXRpb25fcmVzdW1lEgtzaWduYWxfc2VuZBpLCAMSDGV2ZW50X2luZ2'
-    'VzdBINd29ya2Zsb3dfdmlldxINaW5zdGFuY2VfdmlldxIOZXhlY3V0aW9uX3ZpZXcSC3NpZ25h'
-    'bF9zZW5kGjAIBBINd29ya2Zsb3dfdmlldxINaW5zdGFuY2VfdmlldxIOZXhlY3V0aW9uX3ZpZX'
-    'caMAgFEg13b3JrZmxvd192aWV3Eg1pbnN0YW5jZV92aWV3Eg5leGVjdXRpb25fdmlldxqPAQgG'
-    'EgxldmVudF9pbmdlc3QSDXdvcmtmbG93X3ZpZXcSD3dvcmtmbG93X21hbmFnZRINaW5zdGFuY2'
-    'VfdmlldxIOaW5zdGFuY2VfcmV0cnkSDmV4ZWN1dGlvbl92aWV3Eg9leGVjdXRpb25fcmV0cnkS'
-    'EGV4ZWN1dGlvbl9yZXN1bWUSC3NpZ25hbF9zZW5k');
+    'c2UiFYK1GBEKD3dvcmtmbG93X21hbmFnZRKCAQoUUmVnaXN0ZXJDb25uZWN0Um91dGUSKC53b3'
+    'JrZmxvdy52MS5SZWdpc3RlckNvbm5lY3RSb3V0ZVJlcXVlc3QaKS53b3JrZmxvdy52MS5SZWdp'
+    'c3RlckNvbm5lY3RSb3V0ZVJlc3BvbnNlIhWCtRgRCg93b3JrZmxvd19tYW5hZ2USdwoRTGlzdE'
+    'Nvbm5lY3RSb3V0ZXMSJS53b3JrZmxvdy52MS5MaXN0Q29ubmVjdFJvdXRlc1JlcXVlc3QaJi53'
+    'b3JrZmxvdy52MS5MaXN0Q29ubmVjdFJvdXRlc1Jlc3BvbnNlIhOCtRgPCg13b3JrZmxvd192aW'
+    'V3GosGgrUYhgYKEHNlcnZpY2VfdHJ1c3RhZ2USDGV2ZW50X2luZ2VzdBINd29ya2Zsb3dfdmll'
+    'dxIPd29ya2Zsb3dfbWFuYWdlEg1pbnN0YW5jZV92aWV3Eg5pbnN0YW5jZV9yZXRyeRIOZXhlY3'
+    'V0aW9uX3ZpZXcSD2V4ZWN1dGlvbl9yZXRyeRIQZXhlY3V0aW9uX3Jlc3VtZRILc2lnbmFsX3Nl'
+    'bmQajwEIARIMZXZlbnRfaW5nZXN0Eg13b3JrZmxvd192aWV3Eg93b3JrZmxvd19tYW5hZ2USDW'
+    'luc3RhbmNlX3ZpZXcSDmluc3RhbmNlX3JldHJ5Eg5leGVjdXRpb25fdmlldxIPZXhlY3V0aW9u'
+    'X3JldHJ5EhBleGVjdXRpb25fcmVzdW1lEgtzaWduYWxfc2VuZBqPAQgCEgxldmVudF9pbmdlc3'
+    'QSDXdvcmtmbG93X3ZpZXcSD3dvcmtmbG93X21hbmFnZRINaW5zdGFuY2VfdmlldxIOaW5zdGFu'
+    'Y2VfcmV0cnkSDmV4ZWN1dGlvbl92aWV3Eg9leGVjdXRpb25fcmV0cnkSEGV4ZWN1dGlvbl9yZX'
+    'N1bWUSC3NpZ25hbF9zZW5kGksIAxIMZXZlbnRfaW5nZXN0Eg13b3JrZmxvd192aWV3Eg1pbnN0'
+    'YW5jZV92aWV3Eg5leGVjdXRpb25fdmlldxILc2lnbmFsX3NlbmQaMAgEEg13b3JrZmxvd192aW'
+    'V3Eg1pbnN0YW5jZV92aWV3Eg5leGVjdXRpb25fdmlldxowCAUSDXdvcmtmbG93X3ZpZXcSDWlu'
+    'c3RhbmNlX3ZpZXcSDmV4ZWN1dGlvbl92aWV3Go8BCAYSDGV2ZW50X2luZ2VzdBINd29ya2Zsb3'
+    'dfdmlldxIPd29ya2Zsb3dfbWFuYWdlEg1pbnN0YW5jZV92aWV3Eg5pbnN0YW5jZV9yZXRyeRIO'
+    'ZXhlY3V0aW9uX3ZpZXcSD2V4ZWN1dGlvbl9yZXRyeRIQZXhlY3V0aW9uX3Jlc3VtZRILc2lnbm'
+    'FsX3NlbmQ=');

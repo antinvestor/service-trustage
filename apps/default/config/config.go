@@ -55,6 +55,13 @@ type Config struct {
 	// The longest prefix of the fully-qualified service name wins; a service
 	// with no route fails without retry. Only these bases are ever called.
 	ConnectRoutes string `env:"TRUSTAGE_CONNECT_ROUTES"`
+	// Hosts a calling service may register as its own connect.call route
+	// (RegisterConnectRoute): comma-separated host names or "*.<suffix>"
+	// wildcards. Operator routes above are not subject to it and win.
+	ConnectRouteHosts string `env:"TRUSTAGE_CONNECT_ROUTE_HOSTS" envDefault:"*.svc,*.svc.cluster.local"`
+	// How long a replica serves its cached registered routes before the
+	// next connect.call reloads them.
+	ConnectRouteCacheTTLSeconds int `env:"TRUSTAGE_CONNECT_ROUTE_CACHE_TTL_SECONDS" envDefault:"30"`
 
 	// Cloud Tasks delayed publisher (optional; empty = Noop delayed).
 	CloudTasksDelayedURLTemplate string `env:"CLOUD_TASKS_DELAYED_URL_TEMPLATE"`

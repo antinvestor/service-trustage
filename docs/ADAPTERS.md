@@ -410,7 +410,7 @@ steps:
 | **Display Name** | Connect RPC Call |
 | **Source** | `connector/adapters/connect_call.go` |
 | **HTTP Client** | Frame HTTP client (carries Trustage's workload token) |
-| **Configuration** | `TRUSTAGE_CONNECT_ROUTES` (operator) |
+| **Configuration** | `TRUSTAGE_CONNECT_ROUTES` (operator), routes registered by calling services (`RegisterConnectRoute`) |
 
 Makes a Connect unary call with the JSON codec to a platform service.
 
@@ -435,6 +435,48 @@ no route fails the step without retry (`CONNECT_NO_ROUTE`). Base URLs must be
 absolute `http(s)` without query or fragment; a malformed value stops the
 service at start-up. Because only these operator-configured bases are ever
 called, the SSRF private-network block does not apply to `connect.call`.
+
+#### Routing — registered routes
+
+A calling service can register its own route from its setup Job, next to its
+workflow sync, instead of an operator editing `TRUSTAGE_CONNECT_ROUTES`:
+
+```go
+import trustageworkflows "github.com/antinvestor/service-trustage/client/workflows"
+
+err := trustageworkflows.RegisterRoute(ctx, workflowClient, "stawi.v1.", "http://stawi.fintech.svc:80")
+// or, routes first and then the workflow documents:
+err := trustageworkflows.SyncFromFSWithRoutes(ctx, workflowClient, workflowFS,
+	trustageworkflows.Route{Prefix: "stawi.v1.", BaseURL: "http://stawi.fintech.svc:80"})
+```
+
+`WorkflowService.RegisterConnectRoute` (`workflow_manage`) stores the route in
+`connect_routes`. Because Trustage sends its own service token on every
+`connect.call`, registration is guarded:
+
+- the caller must be an internal service account (`roles` contains
+  `internal`); people are refused (`PermissionDenied`);
+- `prefix` is a proto package prefix ending in `.` (`stawi.v1.`);
+- `base_url` is a bare `http(s)://host[:port]` — no userinfo, path, query or
+  fragment — whose host matches `TRUSTAGE_CONNECT_ROUTE_HOSTS` (default
+  `*.svc,*.svc.cluster.local`; entries are host names or `*.<suffix>`);
+  anything else is refused;
+- the first registrant owns the prefix: another service registering the same
+  prefix, or one nested in or enclosing it, is refused (`PermissionDenied`).
+  The owner may re-register (idempotent; a new base URL replaces the old).
+- operator routes win. A registration overlapping an operator prefix is
+  refused (`FailedPrecondition`) unless it repeats that operator route
+  exactly (same prefix and base URL), which is stored so the operator entry
+  can later be removed without a gap.
+
+Resolution: the longest operator prefix, else the longest registered prefix.
+Each replica reads registered routes from the database through a lazy
+in-process cache: a lookup reloads the table once it is older than
+`TRUSTAGE_CONNECT_ROUTE_CACHE_TTL_SECONDS` (default 30), and a lookup that
+matches nothing reloads it early once it is 5s old, so a new route is live
+within seconds without a background refresher. If the table cannot be loaded
+and no earlier copy exists, the step retries (`CONNECT_ROUTES_UNAVAILABLE`).
+`WorkflowService.ListConnectRoutes` (`workflow_view`) lists both kinds.
 
 #### Behavior
 

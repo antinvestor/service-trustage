@@ -67,6 +67,13 @@ func TestConnectHelpers_AuthAndErrors(t *testing.T) {
 			{name: "invalid arg", err: business.ErrDSLValidationFailed, code: connect.CodeInvalidArgument},
 			{name: "aborted", err: business.ErrInvalidToken, code: connect.CodeAborted},
 			{name: "already exists", err: business.ErrWorkflowAlreadyActive, code: connect.CodeAlreadyExists},
+			{name: "route invalid", err: business.ErrConnectRouteInvalid, code: connect.CodeInvalidArgument},
+			{name: "route refused", err: business.ErrConnectRouteForbidden, code: connect.CodePermissionDenied},
+			{
+				name: "route operator conflict",
+				err:  business.ErrConnectRouteOperatorConflict,
+				code: connect.CodeFailedPrecondition,
+			},
 			{name: "internal", err: errors.New("boom"), code: connect.CodeInternal},
 		}
 

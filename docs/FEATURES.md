@@ -1193,6 +1193,8 @@ All configuration via environment variables:
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `TRUSTAGE_CONNECT_ROUTES` | (empty) | `connect.call` routes: `<service-or-package-prefix>=<base URL>,...`; longest prefix wins; unrouted services fail without retry |
+| `TRUSTAGE_CONNECT_ROUTE_HOSTS` | `*.svc,*.svc.cluster.local` | Hosts a calling service may register as its `connect.call` route (`RegisterConnectRoute`): host names or `*.<suffix>` |
+| `TRUSTAGE_CONNECT_ROUTE_CACHE_TTL_SECONDS` | `30` | How long a replica serves cached registered routes before the next lookup reloads them |
 
 ### Scheduler Intervals
 | Variable | Default | Description |

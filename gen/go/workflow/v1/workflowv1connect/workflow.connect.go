@@ -53,6 +53,12 @@ const (
 	// WorkflowServiceArchiveWorkflowProcedure is the procedure name of the WorkflowService's
 	// ArchiveWorkflow RPC.
 	WorkflowServiceArchiveWorkflowProcedure = "/workflow.v1.WorkflowService/ArchiveWorkflow"
+	// WorkflowServiceRegisterConnectRouteProcedure is the procedure name of the WorkflowService's
+	// RegisterConnectRoute RPC.
+	WorkflowServiceRegisterConnectRouteProcedure = "/workflow.v1.WorkflowService/RegisterConnectRoute"
+	// WorkflowServiceListConnectRoutesProcedure is the procedure name of the WorkflowService's
+	// ListConnectRoutes RPC.
+	WorkflowServiceListConnectRoutesProcedure = "/workflow.v1.WorkflowService/ListConnectRoutes"
 )
 
 var (
@@ -91,6 +97,20 @@ var (
 			Procedure:  WorkflowServiceArchiveWorkflowProcedure,
 		}
 	})
+	workflowServiceRegisterConnectRouteSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_workflow_proto.Services().ByName("WorkflowService").Methods().ByName("RegisterConnectRoute"),
+			Procedure:  WorkflowServiceRegisterConnectRouteProcedure,
+		}
+	})
+	workflowServiceListConnectRoutesSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_workflow_proto.Services().ByName("WorkflowService").Methods().ByName("ListConnectRoutes"),
+			Procedure:  WorkflowServiceListConnectRoutesProcedure,
+		}
+	})
 )
 
 // WorkflowServiceClient is a client for the workflow.v1.WorkflowService service.
@@ -100,6 +120,15 @@ type WorkflowServiceClient interface {
 	ListWorkflows(context.Context, *v1.ListWorkflowsRequest) (*v1.ListWorkflowsResponse, error)
 	ActivateWorkflow(context.Context, *v1.ActivateWorkflowRequest) (*v1.ActivateWorkflowResponse, error)
 	ArchiveWorkflow(context.Context, *v1.ArchiveWorkflowRequest) (*v1.ArchiveWorkflowResponse, error)
+	// RegisterConnectRoute records the base URL that serves a proto package
+	// prefix for connect.call steps. Trustage calls a route with its own
+	// service token, so only internal service accounts may register, the host
+	// must be on the TRUSTAGE_CONNECT_ROUTE_HOSTS allowlist, and the first
+	// registrant owns the prefix. The owner may re-register (idempotent).
+	RegisterConnectRoute(context.Context, *v1.RegisterConnectRouteRequest) (*v1.RegisterConnectRouteResponse, error)
+	// ListConnectRoutes lists the connect.call routes in force: the operator's
+	// TRUSTAGE_CONNECT_ROUTES entries and the registered ones.
+	ListConnectRoutes(context.Context, *v1.ListConnectRoutesRequest) (*v1.ListConnectRoutesResponse, error)
 }
 
 // NewWorkflowServiceClient constructs a client for the workflow.v1.WorkflowService service.
@@ -115,6 +144,15 @@ type WorkflowServiceHandler interface {
 	ListWorkflows(context.Context, *v1.ListWorkflowsRequest) (*v1.ListWorkflowsResponse, error)
 	ActivateWorkflow(context.Context, *v1.ActivateWorkflowRequest) (*v1.ActivateWorkflowResponse, error)
 	ArchiveWorkflow(context.Context, *v1.ArchiveWorkflowRequest) (*v1.ArchiveWorkflowResponse, error)
+	// RegisterConnectRoute records the base URL that serves a proto package
+	// prefix for connect.call steps. Trustage calls a route with its own
+	// service token, so only internal service accounts may register, the host
+	// must be on the TRUSTAGE_CONNECT_ROUTE_HOSTS allowlist, and the first
+	// registrant owns the prefix. The owner may re-register (idempotent).
+	RegisterConnectRoute(context.Context, *v1.RegisterConnectRouteRequest) (*v1.RegisterConnectRouteResponse, error)
+	// ListConnectRoutes lists the connect.call routes in force: the operator's
+	// TRUSTAGE_CONNECT_ROUTES entries and the registered ones.
+	ListConnectRoutes(context.Context, *v1.ListConnectRoutesRequest) (*v1.ListConnectRoutesResponse, error)
 }
 
 // RegisterWorkflowServiceHandler registers svc as the workflow.v1.WorkflowService implementation on
@@ -127,6 +165,8 @@ func RegisterWorkflowServiceHandler(server *connect.Server, svc WorkflowServiceH
 		connect.Method{Spec: workflowServiceListWorkflowsSpec(), Handler: adapter.listWorkflows},
 		connect.Method{Spec: workflowServiceActivateWorkflowSpec(), Handler: adapter.activateWorkflow},
 		connect.Method{Spec: workflowServiceArchiveWorkflowSpec(), Handler: adapter.archiveWorkflow},
+		connect.Method{Spec: workflowServiceRegisterConnectRouteSpec(), Handler: adapter.registerConnectRoute},
+		connect.Method{Spec: workflowServiceListConnectRoutesSpec(), Handler: adapter.listConnectRoutes},
 	)
 }
 
@@ -151,6 +191,14 @@ func (UnimplementedWorkflowServiceHandler) ActivateWorkflow(context.Context, *v1
 
 func (UnimplementedWorkflowServiceHandler) ArchiveWorkflow(context.Context, *v1.ArchiveWorkflowRequest) (*v1.ArchiveWorkflowResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "workflow.v1.WorkflowService.ArchiveWorkflow is not implemented")
+}
+
+func (UnimplementedWorkflowServiceHandler) RegisterConnectRoute(context.Context, *v1.RegisterConnectRouteRequest) (*v1.RegisterConnectRouteResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "workflow.v1.WorkflowService.RegisterConnectRoute is not implemented")
+}
+
+func (UnimplementedWorkflowServiceHandler) ListConnectRoutes(context.Context, *v1.ListConnectRoutesRequest) (*v1.ListConnectRoutesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "workflow.v1.WorkflowService.ListConnectRoutes is not implemented")
 }
 
 type workflowServiceClient struct {
@@ -192,6 +240,22 @@ func (c *workflowServiceClient) ActivateWorkflow(ctx context.Context, req *v1.Ac
 func (c *workflowServiceClient) ArchiveWorkflow(ctx context.Context, req *v1.ArchiveWorkflowRequest) (*v1.ArchiveWorkflowResponse, error) {
 	var res v1.ArchiveWorkflowResponse
 	if err := c.client.CallUnary(ctx, workflowServiceArchiveWorkflowSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *workflowServiceClient) RegisterConnectRoute(ctx context.Context, req *v1.RegisterConnectRouteRequest) (*v1.RegisterConnectRouteResponse, error) {
+	var res v1.RegisterConnectRouteResponse
+	if err := c.client.CallUnary(ctx, workflowServiceRegisterConnectRouteSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *workflowServiceClient) ListConnectRoutes(ctx context.Context, req *v1.ListConnectRoutesRequest) (*v1.ListConnectRoutesResponse, error) {
+	var res v1.ListConnectRoutesResponse
+	if err := c.client.CallUnary(ctx, workflowServiceListConnectRoutesSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -253,6 +317,30 @@ func (h workflowServiceHandler) archiveWorkflow(ctx context.Context, _ connect.S
 		return err
 	}
 	res, err := h.svc.ArchiveWorkflow(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h workflowServiceHandler) registerConnectRoute(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.RegisterConnectRouteRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.RegisterConnectRoute(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h workflowServiceHandler) listConnectRoutes(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ListConnectRoutesRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ListConnectRoutes(ctx, &req)
 	if err != nil {
 		return err
 	}
