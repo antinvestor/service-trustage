@@ -73,13 +73,9 @@ func Migrate(ctx context.Context, manager datastore.Manager) error {
 // migrateSubmissionIdempotencyKey replaces idx_fs_idempotency, unique per
 // tenant, with idx_fs_idempotency_partition, unique per tenant and
 // partition, matching the scope of FindByIdempotencyKey. See pgindex.Swap.
-// submissionIdempotencyLockKey is the advisory lock key for the index swap ("trustfs" in ASCII).
-const submissionIdempotencyLockKey int64 = 0x74727573746673
-
 func migrateSubmissionIdempotencyKey(db *gorm.DB) error {
 	return pgindex.Swap{
-		LockKey: submissionIdempotencyLockKey,
-		New:     "idx_fs_idempotency_partition",
+		New: "idx_fs_idempotency_partition",
 		Create: "CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS idx_fs_idempotency_partition" +
 			" ON form_submissions (tenant_id, partition_id, idempotency_key)" +
 			" WHERE idempotency_key IS NOT NULL AND idempotency_key <> '' AND deleted_at IS NULL",

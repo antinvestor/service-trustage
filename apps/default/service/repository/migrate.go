@@ -99,14 +99,10 @@ func Migrate(ctx context.Context, manager datastore.Manager) error {
 // violation. Missing keys are now stored as NULL, and the replacement index
 // skips both NULL and empty keys, so rows older pods write with an empty key
 // stay valid and are left in place. See pgindex.Swap for how the swap stays
-// online and safe to run concurrently.
-// eventLogIdempotencyLockKey is the advisory lock key for the index swap ("trustel1" in ASCII).
-const eventLogIdempotencyLockKey int64 = 0x7472757374656c31
-
+// online and safe to run concurrently, including through PgBouncer.
 func migrateEventLogIdempotencyKey(db *gorm.DB) error {
 	return pgindex.Swap{
-		LockKey: eventLogIdempotencyLockKey,
-		New:     "idx_el_idempotency_key",
+		New: "idx_el_idempotency_key",
 		Create: "CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS idx_el_idempotency_key" +
 			" ON event_log (tenant_id, partition_id, idempotency_key)" +
 			" WHERE idempotency_key IS NOT NULL AND idempotency_key <> '' AND deleted_at IS NULL",
