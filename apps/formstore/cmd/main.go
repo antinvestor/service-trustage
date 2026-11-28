@@ -26,8 +26,8 @@ import (
 	frameclient "github.com/pitabwire/frame/v3/client"
 	"github.com/pitabwire/frame/v3/config"
 	"github.com/pitabwire/frame/v3/datastore"
+	"github.com/pitabwire/frame/v3/security"
 	"github.com/pitabwire/frame/v3/security/authorizer"
-	securityhttp "github.com/pitabwire/frame/v3/security/interceptors/httptor"
 	"github.com/pitabwire/util"
 
 	appconfig "github.com/antinvestor/service-trustage/apps/formstore/config"
@@ -36,6 +36,7 @@ import (
 	appcache "github.com/antinvestor/service-trustage/apps/formstore/service/cache"
 	"github.com/antinvestor/service-trustage/apps/formstore/service/handlers"
 	"github.com/antinvestor/service-trustage/apps/formstore/service/repository"
+	"github.com/antinvestor/service-trustage/pkg/httpauth"
 )
 
 func setupRoutes(
@@ -76,6 +77,22 @@ func setupRoutes(
 	})
 
 	return publicMux, protectedMux
+}
+
+// newHTTPHandler mounts the protected API behind bearer-token authentication
+// and the tenancy check. Health checks registered on publicMux stay public.
+func newHTTPHandler(
+	publicMux, protectedMux *http.ServeMux,
+	maxSubmissionSize int64,
+	authn security.Authenticator,
+	tenancyAccessChecker *authorizer.TenancyAccessChecker,
+) http.Handler {
+	publicMux.Handle("/", httpauth.Protect(
+		handlers.RequestIDMiddleware(handlers.LimitBodySize(protectedMux, maxSubmissionSize)),
+		authn,
+		tenancyAccessChecker,
+	))
+	return publicMux
 }
 
 func main() {
@@ -160,13 +177,12 @@ func main() {
 	subHandler := handlers.NewFormSubmissionHandler(formBiz, submitLimiter)
 
 	publicMux, protectedMux := setupRoutes(defHandler, subHandler, dbManager)
-	publicMux.Handle("/", securityhttp.TenancyAccessMiddleware(
-		handlers.RequestIDMiddleware(handlers.LimitBodySize(protectedMux, cfg.MaxSubmissionSize)),
-		tenancyAccessChecker,
-	))
+	httpHandler := newHTTPHandler(
+		publicMux, protectedMux, cfg.MaxSubmissionSize, sm.GetAuthenticator(ctx), tenancyAccessChecker,
+	)
 
 	svc.Init(ctx,
-		frame.WithHTTPHandler(publicMux),
+		frame.WithHTTPHandler(httpHandler),
 	)
 
 	log.Info("starting formstore service",
