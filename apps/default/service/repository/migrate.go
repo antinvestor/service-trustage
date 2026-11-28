@@ -92,21 +92,55 @@ func Migrate(ctx context.Context, manager datastore.Manager) error {
 	return nil
 }
 
+const (
+	eventLogIdempotencyIndex       = "idx_el_idempotency_key"
+	legacyEventLogIdempotencyIndex = "idx_el_idempotency_tenant"
+)
+
 // migrateEventLogIdempotencyKey moves event_log off the v0.6 idempotency
 // index. That index skipped only NULL keys, but a missing key was stored as
 // the empty string, so the second keyless event in a partition hit a unique
-// violation. Missing keys are now NULL and the replacement index
-// (idx_el_idempotency_key) also skips empty keys. Both steps are idempotent.
+// violation. Missing keys are now stored as NULL, and the replacement index
+// skips both NULL and empty keys, so rows older pods write with an empty key stay
+// valid and are left in place.
+//
+// The new index is built CONCURRENTLY before the old one is dropped, so
+// event_log keeps accepting writes and keyed events stay deduplicated
+// throughout. CONCURRENTLY cannot run in a transaction; each statement runs
+// on its own. A failed concurrent build leaves an INVALID index, which is
+// dropped and rebuilt on the next run.
 func migrateEventLogIdempotencyKey(db *gorm.DB) error {
-	if err := db.Exec(
-		"UPDATE event_log SET idempotency_key = NULL WHERE idempotency_key = ''",
-	).Error; err != nil {
-		return fmt.Errorf("convert empty event_log idempotency keys to NULL: %w", err)
+	var state struct {
+		Total   int64
+		Invalid int64
+	}
+	if err := db.Raw(
+		`SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE NOT i.indisvalid) AS invalid
+		   FROM pg_index i
+		   JOIN pg_class c ON c.oid = i.indexrelid
+		  WHERE c.relname = ? AND c.relnamespace = current_schema()::regnamespace`,
+		eventLogIdempotencyIndex,
+	).Scan(&state).Error; err != nil {
+		return fmt.Errorf("inspect %s: %w", eventLogIdempotencyIndex, err)
 	}
 
-	// Unqualified name for the same reason as idx_sd_due above.
-	if err := db.Exec("DROP INDEX IF EXISTS idx_el_idempotency_tenant").Error; err != nil {
-		return fmt.Errorf("drop v0.6 idx_el_idempotency_tenant: %w", err)
+	// Unqualified names for the same reason as idx_sd_due above.
+	if state.Invalid > 0 {
+		if err := db.Exec("DROP INDEX CONCURRENTLY IF EXISTS " + eventLogIdempotencyIndex).Error; err != nil {
+			return fmt.Errorf("drop invalid %s: %w", eventLogIdempotencyIndex, err)
+		}
+	}
+
+	if err := db.Exec(
+		"CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS " + eventLogIdempotencyIndex +
+			" ON event_log (tenant_id, partition_id, idempotency_key)" +
+			" WHERE idempotency_key IS NOT NULL AND idempotency_key <> '' AND deleted_at IS NULL",
+	).Error; err != nil {
+		return fmt.Errorf("create %s: %w", eventLogIdempotencyIndex, err)
+	}
+
+	if err := db.Exec("DROP INDEX CONCURRENTLY IF EXISTS " + legacyEventLogIdempotencyIndex).Error; err != nil {
+		return fmt.Errorf("drop v0.6 %s: %w", legacyEventLogIdempotencyIndex, err)
 	}
 
 	return nil
@@ -185,7 +219,7 @@ func migrationIndexes() []migrationIndex {
 		},
 		{
 			Model: &eventLogIndexModel{},
-			Names: []string{"idx_el_unpublished", "idx_el_claimable", "idx_el_idempotency_key"},
+			Names: []string{"idx_el_unpublished", "idx_el_claimable"},
 		},
 		{
 			Model: &triggerBindingIndexModel{},
@@ -316,10 +350,9 @@ type workflowAuditEventIndexModel struct {
 
 func (workflowAuditEventIndexModel) TableName() string { return "workflow_audit_events" }
 
+// eventLogIndexModel declares event_log's plain indexes. The idempotency
+// index is built by migrateEventLogIdempotencyKey.
 type eventLogIndexModel struct {
-	TenantID          string    `gorm:"column:tenant_id;index:idx_el_idempotency_key,unique,where:idempotency_key IS NOT NULL AND idempotency_key <> '' AND deleted_at IS NULL,priority:1"`
-	PartitionID       string    `gorm:"column:partition_id;index:idx_el_idempotency_key,unique,where:idempotency_key IS NOT NULL AND idempotency_key <> '' AND deleted_at IS NULL,priority:2"`
-	IdempotencyKey    string    `gorm:"column:idempotency_key;index:idx_el_idempotency_key,unique,where:idempotency_key IS NOT NULL AND idempotency_key <> '' AND deleted_at IS NULL,priority:3"`
 	Published         bool      `gorm:"column:published;index:idx_el_unpublished,where:published = false AND deleted_at IS NULL,priority:1;index:idx_el_claimable,where:published = false AND deleted_at IS NULL,priority:1"`
 	CreatedAt         time.Time `gorm:"column:created_at;index:idx_el_unpublished,where:published = false AND deleted_at IS NULL,priority:2;index:idx_el_claimable,where:published = false AND deleted_at IS NULL,priority:3"`
 	PublishClaimUntil time.Time `gorm:"column:publish_claim_until;index:idx_el_claimable,where:published = false AND deleted_at IS NULL,priority:2"`

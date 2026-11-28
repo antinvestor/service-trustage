@@ -26,6 +26,7 @@ import (
 	"github.com/pitabwire/frame/v3/frametests/definition"
 	"github.com/pitabwire/frame/v3/frametests/deps/testpostgres"
 	"github.com/pitabwire/frame/v3/security"
+	"github.com/pitabwire/util"
 	"github.com/stretchr/testify/suite"
 
 	"github.com/antinvestor/service-trustage/apps/default/service/models"
@@ -116,11 +117,17 @@ func (s *EventLogMigrateSuite) TestMigrate_UpgradesLegacyIdempotencyIndex() {
 
 	db := s.dbPool.DB(ctx, true)
 
-	var emptyKeys, nullKeys int64
+	// Legacy '' rows are left as they are: the new index skips them, so
+	// Migrate does not rewrite event_log while old pods may still write.
+	var emptyKeys int64
 	s.Require().NoError(db.Raw("SELECT COUNT(*) FROM event_log WHERE idempotency_key = ''").Scan(&emptyKeys).Error)
-	s.Require().NoError(db.Raw("SELECT COUNT(*) FROM event_log WHERE idempotency_key IS NULL").Scan(&nullKeys).Error)
-	s.Equal(int64(0), emptyKeys, "empty keys must be converted to NULL")
-	s.Equal(int64(2), nullKeys)
+	s.Equal(int64(2), emptyKeys)
+
+	var valid bool
+	s.Require().NoError(db.Raw(
+		`SELECT indisvalid FROM pg_index WHERE indexrelid = 'idx_el_idempotency_key'::regclass`,
+	).Scan(&valid).Error)
+	s.True(valid, "the new index must be valid")
 
 	s.Empty(s.indexDef("idx_el_idempotency_tenant"), "the v0.6 index must be dropped")
 	def := s.indexDef("idx_el_idempotency_key")
@@ -133,15 +140,23 @@ func (s *EventLogMigrateSuite) TestMigrate_UpgradesLegacyIdempotencyIndex() {
 		partition string
 		key       string
 		wantErr   bool
+		rawEmpty  bool // insert '' directly, as v0.6.3 code does
 	}{
 		{name: "keyless event beside a legacy keyless row", partition: "p1"},
 		{name: "another keyless event in the same partition", partition: "p1"},
 		{name: "new key", partition: "p1", key: "key-b"},
 		{name: "legacy key reused in the same partition is rejected", partition: "p1", key: "key-a", wantErr: true},
+		{name: "an old pod writing an empty key still succeeds", partition: "p1", key: "", rawEmpty: true},
+		{name: "a second empty key from an old pod also succeeds", partition: "p1", key: "", rawEmpty: true},
 		{name: "legacy key in another partition", partition: "p2", key: "key-a"},
 	}
 	for _, tc := range tests {
 		s.Run(tc.name, func() {
+			if tc.rawEmpty {
+				s.Require().NoError(s.dbPool.DB(ctx, false).Exec(legacyEventInsert,
+					util.IDString(), tc.partition, "").Error)
+				return
+			}
 			err := repo.Create(s.partitionCtx(tc.partition), &models.EventLog{
 				EventType:      "webhook.received",
 				IdempotencyKey: tc.key,
@@ -154,4 +169,62 @@ func (s *EventLogMigrateSuite) TestMigrate_UpgradesLegacyIdempotencyIndex() {
 			s.Require().NoError(err)
 		})
 	}
+}
+
+func (s *EventLogMigrateSuite) TestFindByIdempotencyKey_ScopedToTenantAndPartition() {
+	s.seedLegacySchema()
+	s.Require().NoError(Migrate(context.Background(), s.mgr))
+	repo := NewEventLogRepository(s.dbPool)
+
+	scopes := []struct{ tenant, partition string }{
+		{"t1", "p1"}, {"t1", "p2"}, {"t2", "p1"},
+	}
+	ids := map[string]string{}
+	for _, sc := range scopes {
+		ctx := s.claimsCtx(sc.tenant, sc.partition)
+		ev := &models.EventLog{EventType: "e", IdempotencyKey: "shared-key", Payload: "{}"}
+		s.Require().NoError(repo.Create(ctx, ev), "%s/%s", sc.tenant, sc.partition)
+		ids[sc.tenant+"/"+sc.partition] = ev.ID
+	}
+
+	for _, sc := range scopes {
+		s.Run(sc.tenant+"/"+sc.partition, func() {
+			got, err := repo.FindByIdempotencyKey(s.claimsCtx(sc.tenant, sc.partition), "shared-key")
+			s.Require().NoError(err)
+			s.Equal(ids[sc.tenant+"/"+sc.partition], got.ID, "must find the caller's own event")
+		})
+	}
+
+	_, err := repo.FindByIdempotencyKey(s.claimsCtx("t3", "p1"), "shared-key")
+	s.Require().Error(err, "another tenant's key must not be found")
+
+	_, err = repo.FindByIdempotencyKey(context.Background(), "shared-key")
+	s.Require().Error(err, "a lookup without claims must not match anything")
+}
+
+func (s *EventLogMigrateSuite) claimsCtx(tenant, partition string) context.Context {
+	c := &security.AuthenticationClaims{TenantID: tenant, PartitionID: partition}
+	c.Subject = "scope-test"
+	return c.ClaimsToContext(context.Background())
+}
+
+func (s *EventLogMigrateSuite) TestMigrate_RebuildsInvalidIdempotencyIndex() {
+	s.seedLegacySchema()
+	ctx := context.Background()
+	s.Require().NoError(Migrate(ctx, s.mgr))
+
+	// A CREATE INDEX CONCURRENTLY that fails leaves an INVALID index behind.
+	db := s.dbPool.DB(ctx, false)
+	s.Require().NoError(db.Exec(
+		`UPDATE pg_index SET indisvalid = false
+		 WHERE indexrelid = 'idx_el_idempotency_key'::regclass`,
+	).Error)
+
+	s.Require().NoError(Migrate(ctx, s.mgr))
+
+	var valid bool
+	s.Require().NoError(db.Raw(
+		`SELECT indisvalid FROM pg_index WHERE indexrelid = 'idx_el_idempotency_key'::regclass`,
+	).Scan(&valid).Error)
+	s.True(valid, "Migrate must rebuild an invalid idempotency index")
 }

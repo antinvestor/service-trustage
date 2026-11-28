@@ -43,6 +43,7 @@ type WebhookIdempotencySuite struct {
 
 	dbPool    pool.Pool
 	eventRepo repository.EventLogRepository
+	auditRepo repository.AuditEventRepository
 }
 
 func TestWebhookIdempotencySuite(t *testing.T) {
@@ -69,6 +70,7 @@ func (s *WebhookIdempotencySuite) SetupSuite() {
 	s.Require().NoError(repository.Migrate(ctx, mgr))
 
 	s.eventRepo = repository.NewEventLogRepository(p)
+	s.auditRepo = repository.NewAuditEventRepository(p)
 }
 
 func (s *WebhookIdempotencySuite) SetupTest() {
@@ -83,7 +85,11 @@ func (s *WebhookIdempotencySuite) TearDownSuite() {
 }
 
 func (s *WebhookIdempotencySuite) partitionCtx(partitionID string) context.Context {
-	claims := &security.AuthenticationClaims{TenantID: handlerTestTenantID, PartitionID: partitionID}
+	return s.scopeCtx(handlerTestTenantID, partitionID)
+}
+
+func (s *WebhookIdempotencySuite) scopeCtx(tenantID, partitionID string) context.Context {
+	claims := &security.AuthenticationClaims{TenantID: tenantID, PartitionID: partitionID}
 	claims.Subject = "webhook-sender"
 	return claims.ClaimsToContext(context.Background())
 }
@@ -91,15 +97,23 @@ func (s *WebhookIdempotencySuite) partitionCtx(partitionID string) context.Conte
 type webhookCall struct {
 	partition      string
 	idempotencyKey string
+	tenant         string // default handlerTestTenantID
+	webhookID      string // default hook-1
 }
 
 func (s *WebhookIdempotencySuite) post(h *WebhookReceiveHandler, call webhookCall) (int, string) {
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/webhooks/hook-1", strings.NewReader(`{"n":1}`))
-	req.SetPathValue("webhook_id", "hook-1")
+	if call.tenant == "" {
+		call.tenant = handlerTestTenantID
+	}
+	if call.webhookID == "" {
+		call.webhookID = "hook-1"
+	}
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/webhooks/"+call.webhookID, strings.NewReader(`{"n":1}`))
+	req.SetPathValue("webhook_id", call.webhookID)
 	if call.idempotencyKey != "" {
 		req.Header.Set("Idempotency-Key", call.idempotencyKey)
 	}
-	req = req.WithContext(s.partitionCtx(call.partition))
+	req = req.WithContext(s.scopeCtx(call.tenant, call.partition))
 	w := httptest.NewRecorder()
 
 	h.ReceiveWebhook(w, req)
@@ -156,6 +170,26 @@ func (s *WebhookIdempotencySuite) TestReceiveWebhook_Idempotency() {
 			wantSameIDAs: []int{-1, 0},
 		},
 		{
+			name: "the same key on two webhooks is two events",
+			calls: []webhookCall{
+				{partition: "p1", idempotencyKey: "key-a", webhookID: "hook-1"},
+				{partition: "p1", idempotencyKey: "key-a", webhookID: "hook-2"},
+				{partition: "p1", idempotencyKey: "key-a", webhookID: "hook-1"},
+			},
+			wantRows:     2,
+			wantSameIDAs: []int{-1, -1, 0},
+		},
+		{
+			name: "the same key in two tenants is two events",
+			calls: []webhookCall{
+				{partition: "p1", idempotencyKey: "key-a", tenant: "tenant-a"},
+				{partition: "p1", idempotencyKey: "key-a", tenant: "tenant-b"},
+				{partition: "p1", idempotencyKey: "key-a", tenant: "tenant-b"},
+			},
+			wantRows:     2,
+			wantSameIDAs: []int{-1, -1, 1},
+		},
+		{
 			name: "distinct keys and keyless calls mix without conflict",
 			calls: []webhookCall{
 				{partition: "p1", idempotencyKey: "key-a"},
@@ -206,4 +240,76 @@ func (s *WebhookIdempotencySuite) TestReceiveWebhook_KeylessStoresNullKey() {
 		Raw("SELECT COUNT(*) FROM event_log WHERE id = ? AND idempotency_key IS NULL", id).
 		Scan(&nullKeys).Error)
 	s.Equal(int64(1), nullKeys, "an absent Idempotency-Key must be stored as NULL, not ''")
+}
+
+// A webhook key lives in its own namespace, so it never matches an event or
+// form key of the same value.
+func (s *WebhookIdempotencySuite) TestReceiveWebhook_KeyNamespacedByWebhook() {
+	h := NewWebhookReceiveHandler(s.eventRepo, telemetry.NewMetrics(), nil)
+	code, id := s.post(h, webhookCall{partition: "p1", idempotencyKey: "key-a", webhookID: "hook-9"})
+	s.Require().Equal(http.StatusAccepted, code)
+
+	var stored string
+	s.Require().NoError(s.dbPool.DB(context.Background(), true).
+		Raw("SELECT idempotency_key FROM event_log WHERE id = ?", id).Scan(&stored).Error)
+	s.Equal("webhook:hook-9:key-a", stored)
+
+	eventHandler := NewEventHandler(s.eventRepo, s.auditRepo, telemetry.NewMetrics(), nil)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/events",
+		strings.NewReader(`{"event_type":"user.created","idempotency_key":"key-a","payload":{}}`))
+	req = req.WithContext(s.partitionCtx("p1"))
+	w := httptest.NewRecorder()
+	eventHandler.IngestEvent(w, req)
+	s.Require().Equal(http.StatusAccepted, w.Code)
+
+	var body struct {
+		EventID    string `json:"event_id"`
+		Idempotent bool   `json:"idempotent"`
+	}
+	s.Require().NoError(json.Unmarshal(w.Body.Bytes(), &body))
+	s.False(body.Idempotent, "an event with the same raw key is not a duplicate of the webhook")
+	s.NotEqual(id, body.EventID)
+	s.Equal(int64(2), s.countRows())
+}
+
+// The event and form pre-checks must not return another tenant's event.
+func (s *WebhookIdempotencySuite) TestIngestPrechecks_ScopedToTenant() {
+	eventHandler := NewEventHandler(s.eventRepo, s.auditRepo, telemetry.NewMetrics(), nil)
+	formHandler := NewFormHandler(s.eventRepo, telemetry.NewMetrics(), nil)
+
+	ingest := func(tenant string) string {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/events",
+			strings.NewReader(`{"event_type":"user.created","idempotency_key":"shared","payload":{}}`))
+		req = req.WithContext(s.scopeCtx(tenant, "p1"))
+		w := httptest.NewRecorder()
+		eventHandler.IngestEvent(w, req)
+		s.Require().Equal(http.StatusAccepted, w.Code, w.Body.String())
+		var body struct {
+			EventID string `json:"event_id"`
+		}
+		s.Require().NoError(json.Unmarshal(w.Body.Bytes(), &body))
+		return body.EventID
+	}
+	submit := func(tenant string) string {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/forms/f1/submit",
+			strings.NewReader(`{"fields":{"a":"b"},"idempotency_key":"form-shared"}`))
+		req.SetPathValue("form_id", "f1")
+		req = req.WithContext(s.scopeCtx(tenant, "p1"))
+		w := httptest.NewRecorder()
+		formHandler.SubmitForm(w, req)
+		s.Require().Equal(http.StatusAccepted, w.Code, w.Body.String())
+		var body struct {
+			SubmissionID string `json:"submission_id"`
+		}
+		s.Require().NoError(json.Unmarshal(w.Body.Bytes(), &body))
+		return body.SubmissionID
+	}
+
+	a, b := ingest("tenant-a"), ingest("tenant-b")
+	s.NotEqual(a, b, "tenant-b must not receive tenant-a's event")
+	s.Equal(b, ingest("tenant-b"), "a retry in tenant-b is deduplicated")
+
+	fa, fb := submit("tenant-a"), submit("tenant-b")
+	s.NotEqual(fa, fb, "tenant-b must not receive tenant-a's form submission")
+	s.Equal(int64(4), s.countRows())
 }

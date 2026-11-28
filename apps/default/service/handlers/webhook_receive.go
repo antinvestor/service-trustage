@@ -94,8 +94,10 @@ func (h *WebhookReceiveHandler) ReceiveWebhook(w http.ResponseWriter, r *http.Re
 
 	// The Idempotency-Key header is optional. Without it every delivery is a
 	// new event: the empty key is stored as NULL, which the partial unique
-	// index on event_log ignores.
-	idempotencyKey := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
+	// index on event_log ignores. A key is namespaced by webhook, so the
+	// same sender key on another webhook, or on an event or form, is a
+	// different event.
+	idempotencyKey := webhookIdempotencyKey(webhookID, r.Header.Get("Idempotency-Key"))
 
 	eventLog := &models.EventLog{
 		EventType:      "webhook.received",
@@ -128,6 +130,16 @@ func (h *WebhookReceiveHandler) ReceiveWebhook(w http.ResponseWriter, r *http.Re
 	)
 
 	writeWebhookAccepted(w, eventLog.ID, webhookID, false)
+}
+
+// webhookIdempotencyKey namespaces a sender's Idempotency-Key by webhook:
+// "webhook:<webhook_id>:<key>". An absent key stays empty.
+func webhookIdempotencyKey(webhookID, header string) string {
+	key := strings.TrimSpace(header)
+	if key == "" {
+		return ""
+	}
+	return "webhook:" + webhookID + ":" + key
 }
 
 // findDuplicate returns the stored event when createErr is a unique-key
