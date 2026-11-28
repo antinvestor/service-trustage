@@ -551,7 +551,8 @@ func setupConnectorRegistry(
 	allAdapters := []connector.Adapter{
 		adapters.NewWebhookAdapter(egressClient, authOpts...),
 		adapters.NewHTTPAdapter(egressClient, authOpts...),
-		adapters.NewConnectCallAdapter(stepClients.connect, connectRoutes),
+		adapters.NewConnectCallAdapter(stepClients.connectRoute, connectRoutes,
+			adapters.WithConnectEndpointClient(stepClients.connectEndpoint)),
 		adapters.NewNotificationSendAdapter(egressClient),
 		adapters.NewNotificationStatusAdapter(egressClient),
 		adapters.NewPaymentInitiateAdapter(egressClient),

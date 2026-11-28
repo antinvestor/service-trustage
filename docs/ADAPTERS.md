@@ -225,7 +225,20 @@ Only `http` and `https` are allowed. All other schemes (file, ftp, gopher, etc.)
 If DNS resolution fails, the request is **rejected** (fail closed). The dialer resolves the host again, checks every address and connects only to an address it checked, and every redirect hop is validated the same way.
 
 ### Trusted host suffixes
-Hosts under `TRUSTAGE_URL_TRUSTED_HOST_SUFFIXES` (default `.svc`, `.svc.cluster.local`) may resolve to private addresses, because in-cluster Service DNS does. Only real DNS names qualify. An IP literal never does, including an IPv6 literal with a zone such as `[::1%25.svc]`. A name whose labels before the suffix spell an IP (`127.0.0.1.svc`) does not qualify either. Case and one trailing dot are ignored. A trusted name still may not resolve to a link-local (cloud metadata), unspecified or multicast address.
+Hosts under `TRUSTAGE_URL_TRUSTED_HOST_SUFFIXES` (default `.svc`, `.svc.cluster.local`) may resolve to private addresses, because in-cluster Service DNS does. Case and one trailing dot are ignored. Only well-formed DNS names qualify:
+
+- An IP literal never qualifies, including an IPv6 literal with a zone such as `[::1%25.svc]`.
+- Every label must be 1-63 characters of letters, digits, `-` or `_`. Empty labels (`a..svc`), spaces and `/` are refused.
+- No label may be numeric (`10`, `127.1`, `2130706433`, `0x7f`), because some parsers read such names as addresses.
+- A bare default suffix (`svc`) is not a host. An operator entry with two or more labels (`api.example.org`) may name a single gateway host.
+
+A trusted name still may not resolve to a link-local (cloud metadata), unspecified or multicast address.
+
+### IPv6 transition ranges
+The following are blocked as private:
+
+- IPv4-compatible `::/96`, Teredo `2001::/32` and local-use NAT64 `64:ff9b:1::/48`, always.
+- Well-known NAT64 `64:ff9b::/96` and 6to4 `2002::/16`, when the IPv4 address they embed is private.
 
 ---
 
@@ -250,16 +263,16 @@ input:
 
 Rules for `mode: service`:
 
-- The URL host must be listed in `TRUSTAGE_SERVICE_AUTH_HOSTS`, a comma-separated list of exact DNS names (`billing.platform.svc`, any port) or `host:port` entries (`ledger.platform.svc:8443`). No wildcards and no IP literals. The list is separate from `TRUSTAGE_URL_TRUSTED_HOST_SUFFIXES`, which only exempts hosts from the private-address check: being in-cluster is not enough to receive trustage's identity. An empty list refuses every `mode: service` step. A host off the list fails with `SERVICE_AUTH_HOST_NOT_ALLOWED` (fatal) and no request is sent.
+- The URL host must be listed in `TRUSTAGE_SERVICE_AUTH_HOSTS`, a comma-separated list of exact DNS names (`billing.platform.svc`, any port) or `host:port` entries (`ledger.platform.svc:8443`, port 1-65535). Names follow the rules under [Trusted host suffixes](#trusted-host-suffixes). No wildcards, IP literals, schemes, paths or empty ports. Entries are scheme-agnostic: a listed host gets the token over `http` and `https` alike, because in-cluster Service traffic is commonly plain `http`. A port-less URL is matched on its scheme's default port (80 or 443). The list is separate from `TRUSTAGE_URL_TRUSTED_HOST_SUFFIXES`, which only exempts hosts from the private-address check: being in-cluster is not enough to receive trustage's identity. An empty list refuses every `mode: service` step. A host off the list fails with `SERVICE_AUTH_HOST_NOT_ALLOWED` (fatal) and no request is sent.
 - It cannot be combined with `auth_header` or `headers.Authorization` (`INVALID_AUTH`).
-- A redirect to a host off the list is refused. The token is also attached per hop only to listed hosts, so it never follows a redirect elsewhere.
+- Once a request has reached a listed host, a redirect to a host off the list is refused. The token is also attached per hop only to listed hosts, so it never follows a redirect elsewhere.
 - The token is fetched from the identity provider with the platform client (10 s timeout), not through the egress guard, which blocks the provider's private in-cluster address. A step stops waiting for the token when its own timeout ends.
 - If trustage has no OAuth2 client configured the step fails with `SERVICE_AUTH_UNAVAILABLE`.
 - Each use is logged at info level ("workflow step sends trustage service token") with the host, workflow, tenant, instance and execution.
 
 Other values of `auth.mode`, or an `auth` that is not an object, fail with `INVALID_AUTH_MODE`.
 
-`connect.call` always uses trustage's service identity, but only towards trusted in-cluster hosts and the hosts of `TRUSTAGE_CONNECT_ROUTES`. The token is attached per hop, and a redirect to any other host is refused. The `api_key` adapters (`notification.*`, `payment.*`, `approval.request`) send only their configured key.
+`connect.call` carries trustage's service token only to the host and port of a `TRUSTAGE_CONNECT_ROUTES` entry or an exact `TRUSTAGE_SERVICE_AUTH_HOSTS` entry. A workflow-supplied `endpoint` on any other host, even a trusted in-cluster one, is called without the token. The token is attached per hop, and once a hop carried it a redirect to any other host is refused. The `api_key` adapters (`notification.*`, `payment.*`, `approval.request`) send only their configured key.
 
 ### Compatibility flag (one release)
 
@@ -481,14 +494,17 @@ Makes a Connect unary call with the JSON codec to a platform service.
 #### Routing — the step's `endpoint`
 
 A workflow names its own service's base URL in `endpoint`; Trustage keeps no
-list of services. The call carries Trustage's workload token, so `endpoint`
-must be an `http(s)` base URL (no credentials, query or fragment) on a trusted
-host: `TRUSTAGE_URL_TRUSTED_HOST_SUFFIXES`, default `.svc` and
+list of services. `endpoint` must be an `http(s)` base URL (no credentials,
+query or fragment) on a trusted host: `TRUSTAGE_URL_TRUSTED_HOST_SUFFIXES`, default `.svc` and
 `.svc.cluster.local`. Setting the variable replaces the defaults, so an
 operator whose services sit behind a gateway lists them too, e.g.
 `.svc,.svc.cluster.local,api.example.org`. The URL may carry a plain path
 prefix (`https://api.example.org/loans`); `..`, empty or percent-encoded path
 segments are refused. Anything else fails the step as `INVALID_INPUT`.
+
+The request carries Trustage's service token only if the endpoint's host (and
+port) is in `TRUSTAGE_SERVICE_AUTH_HOSTS`; otherwise it is sent without one.
+Endpoint calls go through the SSRF egress guard, the same as `http.request`.
 
 #### Operator override — `TRUSTAGE_CONNECT_ROUTES`
 
@@ -501,9 +517,11 @@ TRUSTAGE_CONNECT_ROUTES=finance.v1.=http://finance.finance.svc:80,settlement.v1.
 The longest prefix of the fully-qualified service name wins, and a matching
 route takes precedence over the step's `endpoint`. A step with neither fails
 without retry (`CONNECT_NO_ROUTE`). Base URLs must be
-absolute `http(s)` without query or fragment; a malformed value stops the
-service at start-up. Because only these operator-configured bases are ever
-called, the SSRF private-network block does not apply to `connect.call`.
+absolute `http(s)` on a DNS host (an IP-literal route is refused, because the
+token is matched to routes by name) without query or fragment; a malformed
+value stops the service at start-up. Route calls carry the service token, use
+no environment proxy, and are not subject to the SSRF private-network block,
+since only operator-configured bases are called.
 
 #### Behavior
 

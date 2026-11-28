@@ -18,7 +18,6 @@ import (
 	"context"
 	"fmt"
 	"net"
-	"net/netip"
 	"os"
 	"strings"
 )
@@ -116,6 +115,41 @@ func isPrivateIP(ip net.IP) bool {
 		}
 	}
 
+	return isBlockedIPv6Transition(ip)
+}
+
+// IPv6 ranges that carry or reach an IPv4 address.
+//
+//nolint:gochecknoglobals // immutable CIDR tables
+var (
+	ipv4CompatibleNet = mustParseCIDR("::/96")          // deprecated IPv4-compatible
+	teredoNet         = mustParseCIDR("2001::/32")      // Teredo tunnelling
+	nat64WellKnownNet = mustParseCIDR("64:ff9b::/96")   // NAT64, RFC 6052
+	nat64LocalNet     = mustParseCIDR("64:ff9b:1::/48") // local-use NAT64, RFC 8215
+	sixToFourNet      = mustParseCIDR("2002::/16")      // 6to4, RFC 3056
+)
+
+// isBlockedIPv6Transition blocks IPv6 addresses that tunnel or translate to
+// IPv4. IPv4-compatible, Teredo and local-use NAT64 addresses are always
+// blocked. Well-known NAT64 and 6to4 addresses are blocked when the IPv4
+// address they embed is private.
+func isBlockedIPv6Transition(ip net.IP) bool {
+	if ip.To4() != nil {
+		return false // IPv4 or IPv4-mapped: checked against the IPv4 ranges
+	}
+	ip16 := ip.To16()
+	if ip16 == nil {
+		return false
+	}
+
+	switch {
+	case ipv4CompatibleNet.Contains(ip16), teredoNet.Contains(ip16), nat64LocalNet.Contains(ip16):
+		return true
+	case nat64WellKnownNet.Contains(ip16):
+		return isPrivateIP(net.IPv4(ip16[12], ip16[13], ip16[14], ip16[15]))
+	case sixToFourNet.Contains(ip16):
+		return isPrivateIP(net.IPv4(ip16[2], ip16[3], ip16[4], ip16[5]))
+	}
 	return false
 }
 
@@ -132,31 +166,82 @@ func mustParseCIDR(s string) *net.IPNet {
 // it, is a DNS name under a trusted suffix. One trailing dot (a fully
 // qualified name) and case are ignored.
 //
-// Only real DNS names qualify. An IP literal never does, including an IPv6
+// Only well-formed DNS names with at least one label before the suffix
+// qualify (see validDNSName). An IP literal never does, including an IPv6
 // literal with a zone: "[::1%25.svc]" has Hostname "::1%.svc", which ends in
-// ".svc" but dials ::1. Neither does a name whose labels before the suffix
-// spell an IP address ("127.0.0.1.svc"), which only a hostile resolver
-// answers.
+// ".svc" but dials ::1. Neither does a name with a numeric label, such as
+// "127.0.0.1.svc", "2130706433.svc" or "0x7f.0.0.1.svc", which some
+// resolvers and libraries read as an address. A bare suffix ("svc") is not
+// a host; see bareSuffixIsHost for operator-listed hosts.
 func isTrustedHostname(hostname string) bool {
 	host := strings.ToLower(strings.TrimSuffix(hostname, "."))
-	if host == "" || strings.ContainsAny(host, "%:[]") || strings.HasSuffix(host, ".") {
-		return false
-	}
-	if _, err := netip.ParseAddr(host); err == nil {
+	if !validDNSName(host) {
 		return false
 	}
 
 	for _, suffix := range trustedHostSuffixes() {
-		bare := strings.TrimPrefix(suffix, ".")
-		if host == bare {
+		if rest, ok := strings.CutSuffix(host, suffix); ok && rest != "" {
 			return true
 		}
-		if rest, ok := strings.CutSuffix(host, suffix); ok && rest != "" {
-			if _, err := netip.ParseAddr(rest); err == nil {
-				return false
-			}
+		if host == strings.TrimPrefix(suffix, ".") && bareSuffixIsHost(suffix) {
 			return true
 		}
 	}
 	return false
+}
+
+// bareSuffixIsHost reports whether a host equal to the suffix itself is
+// trusted. The Kubernetes defaults are domains, never hosts ("svc" is not a
+// Service). An operator entry with two or more labels, such as
+// "api.example.org", may name a single gateway host.
+func bareSuffixIsHost(suffix string) bool {
+	for _, d := range defaultTrustedHostSuffixes {
+		if suffix == d {
+			return false
+		}
+	}
+	return strings.Count(strings.TrimPrefix(suffix, "."), ".") >= 1
+}
+
+// maxDNSLabelLen is the RFC 1035 label limit.
+const maxDNSLabelLen = 63
+
+// validDNSName reports whether host (lower-case, no trailing dot) is a
+// well-formed DNS name: dot-separated labels of 1-63 letters, digits, '-' or
+// '_', none of them numeric ("10", "0x7f"), so the name can never be read as
+// an IP address in any notation.
+func validDNSName(host string) bool {
+	if host == "" {
+		return false
+	}
+	for _, label := range strings.Split(host, ".") {
+		if len(label) == 0 || len(label) > maxDNSLabelLen || isNumericLabel(label) {
+			return false
+		}
+		for _, c := range label {
+			if (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '-' && c != '_' {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// isNumericLabel reports labels that inet_aton-style parsers accept as an
+// address part: decimal or octal digits, or 0x-prefixed hex.
+func isNumericLabel(label string) bool {
+	digits := label
+	isHex := false
+	if len(label) > 2 && (label[:2] == "0x" || label[:2] == "0X") {
+		digits, isHex = label[2:], true
+	}
+	for _, c := range digits {
+		switch {
+		case c >= '0' && c <= '9':
+		case isHex && ((c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')):
+		default:
+			return false
+		}
+	}
+	return true
 }

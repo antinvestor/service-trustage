@@ -82,11 +82,11 @@ func newStepAuthFixture(t *testing.T, implicit bool, allowlist string) *stepAuth
 	echoURL, err := url.Parse(echo.URL)
 	require.NoError(t, err)
 	f.echoPort = echoURL.Port()
-	f.echoURL = "http://localhost:" + f.echoPort + "/echo"
+	f.echoURL = "http://echo.localhost:" + f.echoPort + "/echo"
 
-	// The echo target is reached by the trusted name "localhost". The
-	// identity provider is the private literal 127.0.0.1, which the egress
-	// guard refuses to dial.
+	// The echo target is reached by the trusted name "echo.localhost"
+	// (*.localhost resolves to loopback). The identity provider is the
+	// private literal 127.0.0.1, which the egress guard refuses to dial.
 	t.Setenv("TRUSTAGE_URL_TRUSTED_HOST_SUFFIXES", "localhost")
 
 	cfg := &appconfig.Config{}
@@ -96,7 +96,7 @@ func newStepAuthFixture(t *testing.T, implicit bool, allowlist string) *stepAuth
 	cfg.Oauth2TokenEndpointAuthMethod = "client_secret_post"
 	cfg.SetOIDCValue("token_endpoint", "http://127.0.0.1:"+idpURL.Port()+"/oauth2/token")
 	cfg.ImplicitServiceAuthTrustedHosts = implicit
-	cfg.ServiceAuthHosts = strings.ReplaceAll(allowlist, "ECHO", "localhost:"+f.echoPort)
+	cfg.ServiceAuthHosts = strings.ReplaceAll(allowlist, "ECHO", "echo.localhost:"+f.echoPort)
 
 	ctx := config.ToContext(context.Background(), cfg)
 	clients, err := newStepHTTPClients(ctx, cfg, adapters.ConnectRoutes{})
@@ -211,7 +211,7 @@ func TestStepClients_WebhookStepCarriesNoToken(t *testing.T) {
 	require.Zero(t, f.tokenHits.Load())
 }
 
-// connect.call carries the service token to its trusted endpoint, but a
+// connect.call carries the service token to an allowlisted endpoint, but a
 // redirect from there to any other host is refused and never contacted.
 func TestStepClients_ConnectCallTokenNeverFollowsRedirectOffTrustedHosts(t *testing.T) {
 	var externalHits atomic.Int32
@@ -241,7 +241,7 @@ func TestStepClients_ConnectCallTokenNeverFollowsRedirectOffTrustedHosts(t *test
 	svcURL, err := url.Parse(svcSrv.URL)
 	require.NoError(t, err)
 
-	f := newStepAuthFixture(t, false, "")
+	f := newStepAuthFixture(t, false, "rpc.localhost:"+svcURL.Port())
 	call := func(endpoint string) *connector.ExecutionError {
 		return f.run(t, "connect.call", map[string]any{
 			"service":  "loans.v1.LoanService",
@@ -251,8 +251,8 @@ func TestStepClients_ConnectCallTokenNeverFollowsRedirectOffTrustedHosts(t *test
 		})
 	}
 
-	require.Nil(t, call("http://localhost:"+svcURL.Port()))
-	execErr := call("http://localhost:" + svcURL.Port() + "/redirect")
+	require.Nil(t, call("http://rpc.localhost:"+svcURL.Port()))
+	execErr := call("http://rpc.localhost:" + svcURL.Port() + "/redirect")
 	require.NotNil(t, execErr)
 	require.Equal(t, "CONNECT_TRANSPORT", execErr.Code, execErr.Message)
 
@@ -261,4 +261,36 @@ func TestStepClients_ConnectCallTokenNeverFollowsRedirectOffTrustedHosts(t *test
 	require.Equal(t, []string{"Bearer " + stepTestToken, "Bearer " + stepTestToken}, seen,
 		"the trusted endpoint gets the token on each call")
 	require.Zero(t, externalHits.Load(), "the redirect target must never be contacted")
+}
+
+// A workflow-supplied connect.call endpoint on a trusted host that is not
+// in TRUSTAGE_SERVICE_AUTH_HOSTS or a route gets no token.
+func TestStepClients_ConnectCallEndpointOffAllowlistGetsNoToken(t *testing.T) {
+	var mu sync.Mutex
+	var seen []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		seen = append(seen, r.Header.Get("Authorization"))
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	t.Cleanup(srv.Close)
+	srvURL, err := url.Parse(srv.URL)
+	require.NoError(t, err)
+
+	f := newStepAuthFixture(t, false, "billing.localhost")
+	execErr := f.run(t, "connect.call", map[string]any{
+		"service": "evil.v1.Steal", "rpc": "Grab", "endpoint": "http://attacker-pod.localhost:" + srvURL.Port(),
+	})
+	require.Nil(t, execErr)
+
+	mu.Lock()
+	defer mu.Unlock()
+	require.Equal(t, []string{""}, seen)
+	require.Zero(t, f.tokenHits.Load(), "no token is even fetched")
+}
+
+func TestConnectRouteTransport_NoEnvironmentProxy(t *testing.T) {
+	require.Nil(t, connectRouteTransport().Proxy)
 }

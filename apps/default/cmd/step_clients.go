@@ -41,9 +41,12 @@ type stepHTTPClients struct {
 	// service attaches trustage's service token, for steps that declare
 	// auth mode "service". Nil when service auth is not configured.
 	service *http.Client
-	// connect is the connect.call client. It attaches the service token
-	// only to trusted hosts and operator routes, on every hop.
-	connect *http.Client
+	// connectRoute and connectEndpoint are the connect.call clients for
+	// operator routes and workflow-supplied endpoints. Both attach the
+	// service token only to route hosts and TRUSTAGE_SERVICE_AUTH_HOSTS, on
+	// every hop.
+	connectRoute    *http.Client
+	connectEndpoint *http.Client
 	// hosts is TRUSTAGE_SERVICE_AUTH_HOSTS.
 	hosts adapters.ServiceAuthHosts
 }
@@ -80,17 +83,14 @@ func newStepHTTPClients(
 		util.Log(ctx).WithError(err).Warn("service token source unavailable; service-authenticated calls will fail")
 	}
 
-	// connect.call keeps the platform's plain transport: operator routes may
-	// legitimately name private addresses the egress guard would refuse.
-	connectBase := http.DefaultTransport
-	if t, ok := http.DefaultTransport.(*http.Transport); ok {
-		connectBase = t.Clone()
-	}
-	clients.connect = frameclient.NewHTTPClient(ctx,
-		frameclient.WithHTTPNoAuth(),
-		frameclient.WithHTTPTransport(adapters.NewServiceAuthTransport(connectBase, source, routes.AllowsServiceToken)),
-		frameclient.WithHTTPCheckRedirect(adapters.ServiceAuthRedirectPolicy(routes.AllowsServiceToken)),
-	)
+	// connect.call carries the token only to operator-route hosts and
+	// TRUSTAGE_SERVICE_AUTH_HOSTS. Operator routes use a plain transport (a
+	// route may name a private host the egress guard would refuse);
+	// workflow-supplied endpoints go through the egress guard like
+	// http.request.
+	connectAllow := adapters.ConnectServiceTokenAllow(routes, hosts)
+	clients.connectRoute = tokenClient(ctx, connectRouteTransport(), source, connectAllow)
+	clients.connectEndpoint = tokenClient(ctx, adapters.EgressTransport(), source, connectAllow)
 
 	if source != nil {
 		clients.service = frameclient.NewHTTPClient(ctx,
@@ -133,4 +133,31 @@ func (c stepHTTPClients) authOptions(cfg *appconfig.Config) []adapters.StepAuthO
 		opts = append(opts, adapters.WithServiceAuthClient(c.service))
 	}
 	return opts
+}
+
+// connectRouteTransport is the base transport for operator connect routes.
+// It never uses an environment proxy: the proxy would see the bearer token
+// and the request would bypass the route's own network path.
+func connectRouteTransport() *http.Transport {
+	t := &http.Transport{}
+	if def, ok := http.DefaultTransport.(*http.Transport); ok {
+		t = def.Clone()
+	}
+	t.Proxy = nil
+	return t
+}
+
+// tokenClient is a no-auth Frame client whose transport attaches the
+// service token only where allow says, on every hop.
+func tokenClient(
+	ctx context.Context,
+	base http.RoundTripper,
+	source oauth2.TokenSource,
+	allow adapters.HostAllowFunc,
+) *http.Client {
+	return frameclient.NewHTTPClient(ctx,
+		frameclient.WithHTTPNoAuth(),
+		frameclient.WithHTTPTransport(adapters.NewServiceAuthTransport(base, source, allow)),
+		frameclient.WithHTTPCheckRedirect(adapters.ServiceAuthRedirectPolicy(allow)),
+	)
 }

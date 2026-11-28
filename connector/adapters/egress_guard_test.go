@@ -405,7 +405,7 @@ func TestIsTrustedHostname_TrailingDotAndCase(t *testing.T) {
 		{"api.platform.svc.", true},
 		{"API.Platform.SVC", true},
 		{"api.platform.svc.cluster.local.", true},
-		{"svc", true},
+		{"svc", false},
 		{"api.platform.svc..", false},
 		{"example.svc.example.com", false},
 		{"::1%.svc", false},

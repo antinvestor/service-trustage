@@ -20,8 +20,8 @@ import (
 	"fmt"
 	"net"
 	"net/http"
-	"net/netip"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"golang.org/x/oauth2"
@@ -46,9 +46,11 @@ type serviceAuthHost struct {
 	port string // "" matches any port
 }
 
-// ParseServiceAuthHosts parses a comma-separated host allowlist. Entries
-// must be bare DNS names, optionally with a port: no scheme, path,
-// wildcard or IP literal.
+// ParseServiceAuthHosts parses a comma-separated host allowlist. Each entry
+// is a DNS name (see validDNSName), optionally with a port from 1 to 65535:
+// no scheme, path, wildcard, IP literal or empty port. Entries are
+// scheme-agnostic: a listed host gets the token over http and https alike,
+// as in-cluster Service traffic is commonly plain http.
 func ParseServiceAuthHosts(spec string) (ServiceAuthHosts, error) {
 	var out ServiceAuthHosts
 	for _, raw := range strings.Split(spec, ",") {
@@ -56,20 +58,24 @@ func ParseServiceAuthHosts(spec string) (ServiceAuthHosts, error) {
 		if entry == "" {
 			continue
 		}
-		if strings.ContainsAny(entry, "/*@?#[] ") {
-			return ServiceAuthHosts{}, fmt.Errorf("%s entry %q: want host or host:port", ServiceAuthHostsEnv, raw)
+		invalid := func(why string) (ServiceAuthHosts, error) {
+			return ServiceAuthHosts{}, fmt.Errorf("%s entry %q: %s", ServiceAuthHostsEnv, raw, why)
 		}
 
 		host, port := entry, ""
-		if h, p, err := net.SplitHostPort(entry); err == nil {
+		if strings.Contains(entry, ":") {
+			h, p, err := net.SplitHostPort(entry)
+			if err != nil {
+				return invalid("want host or host:port")
+			}
+			if !validPort(p) {
+				return invalid("port must be 1-65535")
+			}
 			host, port = h, p
 		}
 		host = strings.TrimSuffix(host, ".")
-		if !isDNSName(host) {
-			return ServiceAuthHosts{}, fmt.Errorf("%s entry %q: host must be a DNS name", ServiceAuthHostsEnv, raw)
-		}
-		if port != "" && !isPort(port) {
-			return ServiceAuthHosts{}, fmt.Errorf("%s entry %q: invalid port", ServiceAuthHostsEnv, raw)
+		if !validDNSName(host) {
+			return invalid("host must be a DNS name (no IP, wildcard, scheme or path)")
 		}
 		out.entries = append(out.entries, serviceAuthHost{host: host, port: port})
 	}
@@ -81,14 +87,10 @@ func (h ServiceAuthHosts) Empty() bool { return len(h.entries) == 0 }
 
 // Allows reports whether u's host may receive the service token.
 func (h ServiceAuthHosts) Allows(u *url.URL) bool {
-	if u == nil {
+	host, port, ok := urlHostPort(u)
+	if !ok {
 		return false
 	}
-	host := strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
-	if !isDNSName(host) {
-		return false
-	}
-	port := effectivePort(u)
 	for _, e := range h.entries {
 		if e.host == host && (e.port == "" || e.port == port) {
 			return true
@@ -97,33 +99,22 @@ func (h ServiceAuthHosts) Allows(u *url.URL) bool {
 	return false
 }
 
-// isDNSName reports whether host is a plausible DNS name and not an IP
-// literal or anything carrying an IPv6 zone.
-func isDNSName(host string) bool {
-	if host == "" || strings.ContainsAny(host, "%:[]") || strings.HasSuffix(host, ".") {
-		return false
+// urlHostPort returns u's normalised DNS host and effective port, or false
+// when the host is not a valid DNS name.
+func urlHostPort(u *url.URL) (string, string, bool) {
+	if u == nil {
+		return "", "", false
 	}
-	if _, err := netip.ParseAddr(host); err == nil {
-		return false
+	host := strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
+	if !validDNSName(host) {
+		return "", "", false
 	}
-	for _, label := range strings.Split(host, ".") {
-		if label == "" {
-			return false
-		}
-	}
-	return true
+	return host, effectivePort(u), true
 }
 
-func isPort(p string) bool {
-	if len(p) == 0 || len(p) > 5 {
-		return false
-	}
-	for _, c := range p {
-		if c < '0' || c > '9' {
-			return false
-		}
-	}
-	return true
+func validPort(p string) bool {
+	n, err := strconv.Atoi(p)
+	return err == nil && n >= 1 && n <= 65535 && strconv.Itoa(n) == p
 }
 
 func effectivePort(u *url.URL) string {
@@ -218,8 +209,10 @@ func tokenWithContext(ctx context.Context, source oauth2.TokenSource) (*oauth2.T
 
 var errServiceAuthRedirect = errors.New("redirect leaves the hosts allowed to receive the service token")
 
-// ServiceAuthRedirectPolicy is the redirect policy for a client that carries
-// the service token: every hop must be accepted by allow and pass the
+// ServiceAuthRedirectPolicy is the redirect policy for a client that may
+// carry the service token. Once the request has reached a host allow
+// accepts, every later hop must stay on such hosts, so the call never
+// follows the token's audience somewhere else. Every hop also passes the
 // egress checks.
 func ServiceAuthRedirectPolicy(allow HostAllowFunc) func(*http.Request, []*http.Request) error {
 	return defaultEgressGuard.serviceAuthRedirectPolicy(allow)
@@ -227,9 +220,13 @@ func ServiceAuthRedirectPolicy(allow HostAllowFunc) func(*http.Request, []*http.
 
 func (g *egressGuard) serviceAuthRedirectPolicy(allow HostAllowFunc) func(*http.Request, []*http.Request) error {
 	return func(req *http.Request, via []*http.Request) error {
-		if allow == nil || !allow(req.URL) {
-			return fmt.Errorf("service-authenticated request to %s refused: %w",
-				req.URL.Redacted(), errServiceAuthRedirect)
+		if allow != nil && !allow(req.URL) {
+			for _, prev := range via {
+				if allow(prev.URL) {
+					return fmt.Errorf("service-authenticated request to %s refused: %w",
+						req.URL.Redacted(), errServiceAuthRedirect)
+				}
+			}
 		}
 		return g.checkRedirect(req, via)
 	}
