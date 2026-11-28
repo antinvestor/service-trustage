@@ -208,14 +208,15 @@ const maxDNSLabelLen = 63
 
 // validDNSName reports whether host (lower-case, no trailing dot) is a
 // well-formed DNS name: dot-separated labels of 1-63 letters, digits, '-' or
-// '_', none of them numeric ("10", "0x7f"), so the name can never be read as
+// '_', not starting or ending with '-', none of them numeric ("10", "0x7f"), so the name can never be read as
 // an IP address in any notation.
 func validDNSName(host string) bool {
 	if host == "" {
 		return false
 	}
 	for _, label := range strings.Split(host, ".") {
-		if len(label) == 0 || len(label) > maxDNSLabelLen || isNumericLabel(label) {
+		if len(label) == 0 || len(label) > maxDNSLabelLen || isNumericLabel(label) ||
+			label[0] == '-' || label[len(label)-1] == '-' {
 			return false
 		}
 		for _, c := range label {

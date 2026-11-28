@@ -228,8 +228,8 @@ If DNS resolution fails, the request is **rejected** (fail closed). The dialer r
 Hosts under `TRUSTAGE_URL_TRUSTED_HOST_SUFFIXES` (default `.svc`, `.svc.cluster.local`) may resolve to private addresses, because in-cluster Service DNS does. Case and one trailing dot are ignored. Only well-formed DNS names qualify:
 
 - An IP literal never qualifies, including an IPv6 literal with a zone such as `[::1%25.svc]`.
-- Every label must be 1-63 characters of letters, digits, `-` or `_`. Empty labels (`a..svc`), spaces and `/` are refused.
-- No label may be numeric (`10`, `127.1`, `2130706433`, `0x7f`), because some parsers read such names as addresses.
+- Every label must be 1-63 characters of letters, digits, `-` or `_`, and may not start or end with `-`. Empty labels (`a..svc`), spaces and `/` are refused.
+- No label may be numeric: all digits (`10`, `123`, `2130706433`) or `0x` followed only by hex digits (`0x7f`, `0xdeadbeef`). Some parsers read such names as addresses. `deadbeef`, `0abc` and a bare `0x` are ordinary labels.
 - A bare default suffix (`svc`) is not a host. An operator entry with two or more labels (`api.example.org`) may name a single gateway host.
 
 A trusted name still may not resolve to a link-local (cloud metadata), unspecified or multicast address.
@@ -265,14 +265,14 @@ Rules for `mode: service`:
 
 - The URL host must be listed in `TRUSTAGE_SERVICE_AUTH_HOSTS`, a comma-separated list of exact DNS names (`billing.platform.svc`, any port) or `host:port` entries (`ledger.platform.svc:8443`, port 1-65535). Names follow the rules under [Trusted host suffixes](#trusted-host-suffixes). No wildcards, IP literals, schemes, paths or empty ports. Entries are scheme-agnostic: a listed host gets the token over `http` and `https` alike, because in-cluster Service traffic is commonly plain `http`. A port-less URL is matched on its scheme's default port (80 or 443). The list is separate from `TRUSTAGE_URL_TRUSTED_HOST_SUFFIXES`, which only exempts hosts from the private-address check: being in-cluster is not enough to receive trustage's identity. An empty list refuses every `mode: service` step. A host off the list fails with `SERVICE_AUTH_HOST_NOT_ALLOWED` (fatal) and no request is sent.
 - It cannot be combined with `auth_header` or `headers.Authorization` (`INVALID_AUTH`).
-- Once a request has reached a listed host, a redirect to a host off the list is refused. The token is also attached per hop only to listed hosts, so it never follows a redirect elsewhere.
+- A redirect may not cross the list's boundary in either direction: from a listed host only to listed hosts, and never from an unlisted host onto a listed one (where the token would be attached to a path and method the redirecting host chose). The token is also attached per hop only to listed hosts.
 - The token is fetched from the identity provider with the platform client (10 s timeout), not through the egress guard, which blocks the provider's private in-cluster address. A step stops waiting for the token when its own timeout ends.
 - If trustage has no OAuth2 client configured the step fails with `SERVICE_AUTH_UNAVAILABLE`.
 - Each use is logged at info level ("workflow step sends trustage service token") with the host, workflow, tenant, instance and execution.
 
 Other values of `auth.mode`, or an `auth` that is not an object, fail with `INVALID_AUTH_MODE`.
 
-`connect.call` carries trustage's service token only to the host and port of a `TRUSTAGE_CONNECT_ROUTES` entry or an exact `TRUSTAGE_SERVICE_AUTH_HOSTS` entry. A workflow-supplied `endpoint` on any other host, even a trusted in-cluster one, is called without the token. The token is attached per hop, and once a hop carried it a redirect to any other host is refused. The `api_key` adapters (`notification.*`, `payment.*`, `approval.request`) send only their configured key.
+`connect.call` carries trustage's service token only to calls under a `TRUSTAGE_CONNECT_ROUTES` entry, or to an exact `TRUSTAGE_SERVICE_AUTH_HOSTS` entry. A call is under a route when it has the route's scheme, host and port and a path below `<base path>/<route prefix>`. A workflow-supplied `endpoint` anywhere else, even on a trusted in-cluster host or on the route's host under another path, is called without the token. connect.call never follows redirects (`CONNECT_REDIRECT_REFUSED`, fatal). The `api_key` adapters (`notification.*`, `payment.*`, `approval.request`) send only their configured key.
 
 ### Compatibility flag (one release)
 
@@ -505,6 +505,8 @@ segments are refused. Anything else fails the step as `INVALID_INPUT`.
 The request carries Trustage's service token only if the endpoint's host (and
 port) is in `TRUSTAGE_SERVICE_AUTH_HOSTS`; otherwise it is sent without one.
 Endpoint calls go through the SSRF egress guard, the same as `http.request`.
+Redirects are never followed: a 3xx fails the step as
+`CONNECT_REDIRECT_REFUSED` (fatal).
 
 #### Operator override — `TRUSTAGE_CONNECT_ROUTES`
 

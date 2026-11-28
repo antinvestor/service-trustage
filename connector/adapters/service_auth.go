@@ -207,22 +207,24 @@ func tokenWithContext(ctx context.Context, source oauth2.TokenSource) (*oauth2.T
 	}
 }
 
-var errServiceAuthRedirect = errors.New("redirect leaves the hosts allowed to receive the service token")
+var errServiceAuthRedirect = errors.New("redirect crosses the service-token host boundary")
 
 // ServiceAuthRedirectPolicy is the redirect policy for a client that may
-// carry the service token. Once the request has reached a host allow
-// accepts, every later hop must stay on such hosts, so the call never
-// follows the token's audience somewhere else. Every hop also passes the
-// egress checks.
+// carry the service token. A redirect may not change whether the request is
+// token-bearing: from an allowed host it may only go to allowed hosts, and
+// from a host that is not allowed it may never reach an allowed one, where
+// the token would be attached to a path and method the redirecting host
+// chose. Every hop also passes the egress checks.
 func ServiceAuthRedirectPolicy(allow HostAllowFunc) func(*http.Request, []*http.Request) error {
 	return defaultEgressGuard.serviceAuthRedirectPolicy(allow)
 }
 
 func (g *egressGuard) serviceAuthRedirectPolicy(allow HostAllowFunc) func(*http.Request, []*http.Request) error {
 	return func(req *http.Request, via []*http.Request) error {
-		if allow != nil && !allow(req.URL) {
-			for _, prev := range via {
-				if allow(prev.URL) {
+		if allow != nil && len(via) > 0 {
+			want := allow(via[0].URL)
+			for _, hop := range append(via[1:len(via):len(via)], req) {
+				if allow(hop.URL) != want {
 					return fmt.Errorf("service-authenticated request to %s refused: %w",
 						req.URL.Redacted(), errServiceAuthRedirect)
 				}

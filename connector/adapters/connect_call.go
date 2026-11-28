@@ -124,30 +124,64 @@ func (r ConnectRoutes) Resolve(service string) (string, bool) {
 	return "", false
 }
 
-// ConnectServiceTokenAllow returns the hosts a connect.call request may
-// carry trustage's service token to: the host and port of an operator route,
-// or an exact TRUSTAGE_SERVICE_AUTH_HOSTS entry. A workflow-supplied
-// endpoint on any other host, even a trusted in-cluster one, gets no token.
-// The connect.call client applies this on every hop.
+// ConnectServiceTokenAllow returns the URLs a connect.call request may
+// carry trustage's service token to:
+//
+//   - a call under an operator route: same scheme, host and port as the
+//     route's base URL, and a path under <base path>/<route prefix>, so the
+//     token is bound to the services the route was configured for;
+//   - any URL on an exact TRUSTAGE_SERVICE_AUTH_HOSTS entry.
+//
+// A workflow-supplied endpoint on any other host, even a trusted in-cluster
+// one, gets no token.
 func ConnectServiceTokenAllow(routes ConnectRoutes, hosts ServiceAuthHosts) HostAllowFunc {
-	type hostPort struct{ host, port string }
-	routeHosts := make(map[hostPort]bool, len(routes))
+	type routeScope struct {
+		scheme, host, port, pathPrefix string
+	}
+	scopes := make([]routeScope, 0, len(routes))
 	for _, route := range routes {
 		base, err := url.Parse(route.BaseURL)
 		if err != nil {
 			continue
 		}
-		if h, p, ok := urlHostPort(base); ok {
-			routeHosts[hostPort{h, p}] = true
+		h, p, ok := urlHostPort(base)
+		if !ok {
+			continue
 		}
+		scopes = append(scopes, routeScope{
+			scheme:     strings.ToLower(base.Scheme),
+			host:       h,
+			port:       p,
+			pathPrefix: strings.TrimSuffix(base.Path, "/") + "/" + route.Prefix,
+		})
 	}
 
 	return func(u *url.URL) bool {
-		if h, p, ok := urlHostPort(u); ok && routeHosts[hostPort{h, p}] {
+		if hosts.Allows(u) {
 			return true
 		}
-		return hosts.Allows(u)
+		h, p, ok := urlHostPort(u)
+		if !ok || path.Clean(u.Path) != u.Path {
+			return false
+		}
+		for _, sc := range scopes {
+			if sc.scheme == strings.ToLower(u.Scheme) && sc.host == h && sc.port == p &&
+				strings.HasPrefix(u.Path, sc.pathPrefix) {
+				return true
+			}
+		}
+		return false
 	}
+}
+
+// errConnectRedirect marks a connect.call that answered with a redirect.
+var errConnectRedirect = errors.New("connect.call does not follow redirects")
+
+// refuseRedirect is the connect.call redirect policy. Connect RPCs never
+// redirect, and following one could turn a tokenless call to a workflow
+// endpoint into an authenticated call on a route host.
+func refuseRedirect(req *http.Request, _ []*http.Request) error {
+	return fmt.Errorf("redirect to %s: %w", req.URL.Redacted(), errConnectRedirect)
 }
 
 // ConnectCallAdapter makes a Connect unary call with the JSON codec to a
@@ -341,7 +375,17 @@ func (a *ConnectCallAdapter) Execute(
 	httpReq.Header.Set("Content-Type", "application/json")
 	httpReq.Header.Set("Connect-Protocol-Version", "1")
 
-	resp, err := client.Do(httpReq)
+	noRedirects := *client
+	noRedirects.CheckRedirect = refuseRedirect
+
+	resp, err := noRedirects.Do(httpReq)
+	if errors.Is(err, errConnectRedirect) {
+		return nil, &connector.ExecutionError{
+			Class:   connector.ErrorFatal,
+			Code:    "CONNECT_REDIRECT_REFUSED",
+			Message: fmt.Sprintf("%s/%s: %v", service, rpc, err),
+		}
+	}
 	if err != nil {
 		return nil, &connector.ExecutionError{
 			Class:   connector.ErrorExternalDependency,

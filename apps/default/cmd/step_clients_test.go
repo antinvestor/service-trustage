@@ -254,7 +254,7 @@ func TestStepClients_ConnectCallTokenNeverFollowsRedirectOffTrustedHosts(t *test
 	require.Nil(t, call("http://rpc.localhost:"+svcURL.Port()))
 	execErr := call("http://rpc.localhost:" + svcURL.Port() + "/redirect")
 	require.NotNil(t, execErr)
-	require.Equal(t, "CONNECT_TRANSPORT", execErr.Code, execErr.Message)
+	require.Equal(t, "CONNECT_REDIRECT_REFUSED", execErr.Code, execErr.Message)
 
 	mu.Lock()
 	defer mu.Unlock()

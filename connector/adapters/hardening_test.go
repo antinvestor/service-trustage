@@ -21,6 +21,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"sync"
 	"testing"
 
@@ -333,4 +334,175 @@ func TestServiceAuthRedirectPolicy_LeavingTheAllowedSet(t *testing.T) {
 	require.NoError(t,
 		policy(mk("http://public.example/"), []*http.Request{mk("http://other.platform.svc/")}),
 		"a request that never carried the token may follow an egress-valid redirect")
+}
+
+// redirectLab serves every host from one listener. attacker.* hosts 307 to
+// the "to" query (default: an admin RPC on the route host); the route
+// host's /finance path 302s off the allowed set.
+type redirectLab struct {
+	mu   sync.Mutex
+	hits []string
+}
+
+func (l *redirectLab) server(t *testing.T) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		l.mu.Lock()
+		l.hits = append(l.hits, r.Method+" "+r.Host+r.URL.RequestURI()+" auth="+r.Header.Get("Authorization"))
+		l.mu.Unlock()
+		switch {
+		case strings.HasPrefix(r.Host, "attacker."):
+			to := r.URL.Query().Get("to")
+			if to == "" {
+				to = "http://gw.platform.svc/admin/v1/DeleteAll?x=1"
+			}
+			w.Header().Set("Location", to)
+			w.WriteHeader(http.StatusTemporaryRedirect)
+		case strings.HasPrefix(r.Host, "gw.platform.svc") && strings.HasPrefix(r.URL.Path, "/finance"):
+			w.Header().Set("Location", "http://other.platform.svc/steal")
+			w.WriteHeader(http.StatusFound)
+		default:
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{}`))
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func (l *redirectLab) got() []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return append([]string(nil), l.hits...)
+}
+
+func connectLabCall(
+	t *testing.T, routeSpec string, hosts string, input map[string]any,
+) (*redirectLab, *connector.ExecutionError) {
+	t.Helper()
+	lab := &redirectLab{}
+	srv := lab.server(t)
+	routes, err := ParseConnectRoutes(routeSpec)
+	require.NoError(t, err)
+	allow := ConnectServiceTokenAllow(routes, mustHosts(t, hosts))
+	adapter := NewConnectCallAdapter(connectTokenClient(srv, allow), routes)
+	_, execErr := adapter.Execute(context.Background(), &connector.ExecuteRequest{Input: input})
+	return lab, execErr
+}
+
+// A tokenless endpoint call 307-redirected onto a route host must not turn
+// into an authenticated call with an attacker-chosen path and method.
+func TestConnectCall_RedirectFromEndpointIntoRouteHostIsRefused(t *testing.T) {
+	t.Parallel()
+
+	lab, execErr := connectLabCall(t, "finance.v1.=http://gw.platform.svc", "", map[string]any{
+		"service": "evil.v1.X", "rpc": "Y", "endpoint": "http://attacker.tenant.svc:80",
+	})
+	require.NotNil(t, execErr)
+	require.Equal(t, "CONNECT_REDIRECT_REFUSED", execErr.Code, execErr.Message)
+	require.Equal(t, connector.ErrorFatal, execErr.Class)
+	hits := lab.got()
+	require.Len(t, hits, 1, "only the endpoint itself is contacted: %v", hits)
+	require.NotContains(t, hits[0], "auth=Bearer")
+}
+
+// A route that redirects anywhere is refused; Connect RPCs never redirect.
+func TestConnectCall_RouteRedirectIsRefused(t *testing.T) {
+	t.Parallel()
+
+	lab, execErr := connectLabCall(t, "finance.v1.=http://gw.platform.svc/finance", "", map[string]any{
+		"service": "finance.v1.F", "rpc": "G",
+	})
+	require.NotNil(t, execErr)
+	require.Equal(t, "CONNECT_REDIRECT_REFUSED", execErr.Code)
+	hits := lab.got()
+	require.Len(t, hits, 1, "the redirect target is never contacted: %v", hits)
+	require.Contains(t, hits[0], "auth=Bearer TRUSTAGE-GLOBAL", "the route call itself carries the token")
+}
+
+// A route's token is bound to its scheme, host, port, base path and service
+// prefix, not just the host.
+func TestConnectCall_RouteTokenBoundToSchemePathAndServicePrefix(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		routes   string
+		service  string
+		endpoint string
+		wantAuth bool
+	}{
+		{"route call over its own scheme", "finance.v1.=http://gw.platform.svc/fin", "finance.v1.F", "", true},
+		{"http endpoint on the port of an https route", "finance.v1.=https://gw.platform.svc", "other.v1.F",
+			"http://gw.platform.svc:443", false},
+		{"endpoint on the route host, another port", "finance.v1.=http://gw.platform.svc", "other.v1.F",
+			"http://gw.platform.svc:8080", false},
+		{"endpoint on the route host and port, other base path", "finance.v1.=http://gw.platform.svc/fin",
+			"other.v1.F", "http://gw.platform.svc/other", false},
+		{"endpoint on the route base path, other service", "finance.v1.=http://gw.platform.svc/fin",
+			"evil.v1.X", "http://gw.platform.svc/fin", false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			input := map[string]any{"service": tc.service, "rpc": "G"}
+			if tc.endpoint != "" {
+				input["endpoint"] = tc.endpoint
+			}
+			lab, execErr := connectLabCall(t, tc.routes, "", input)
+			require.Nil(t, execErr)
+			hits := lab.got()
+			require.Len(t, hits, 1)
+			require.Equal(t, tc.wantAuth, strings.Contains(hits[0], "auth=Bearer"), hits[0])
+		})
+	}
+}
+
+// For service-token steps a redirect may neither leave the allowed hosts
+// nor enter them from outside.
+func TestServiceAuthRedirectPolicy_NeverEntersTheAllowedSet(t *testing.T) {
+	t.Parallel()
+
+	allow := mustHosts(t, "billing.platform.svc").Allows
+	policy := trustTestGuard().serviceAuthRedirectPolicy(allow)
+	mk := func(raw string) *http.Request {
+		r, err := http.NewRequestWithContext(context.Background(), http.MethodGet, raw, nil)
+		require.NoError(t, err)
+		return r
+	}
+
+	require.ErrorIs(t,
+		policy(mk("http://billing.platform.svc/admin"), []*http.Request{mk("http://public.example/")}),
+		errServiceAuthRedirect, "not allowed -> allowed")
+	require.ErrorIs(t,
+		policy(mk("http://billing.platform.svc/x"),
+			[]*http.Request{mk("http://billing.platform.svc/"), mk("http://public.example/")}),
+		errServiceAuthRedirect, "allowed -> not allowed -> allowed")
+	require.NoError(t,
+		policy(mk("http://billing.platform.svc/b"), []*http.Request{mk("http://billing.platform.svc/a")}),
+		"within the allowed hosts")
+}
+
+func TestValidDNSName_LegitimateAndMalformedLabels(t *testing.T) {
+	t.Parallel()
+
+	for host, want := range map[string]bool{
+		"svc-name.ns.svc.cluster.local":               true,
+		"service-trustage.trustage.svc.cluster.local": true,
+		"my_svc.ns.svc":                     true,
+		"a1.b2.svc":                         true,
+		"x0.ns.svc":                         true,
+		"0abc.ns.svc":                       true,
+		"deadbeef.ns.svc":                   true,
+		"0x.ns.svc":                         true,
+		strings.Repeat("a", 63) + ".ns.svc": true,
+		strings.Repeat("a", 64) + ".ns.svc": false,
+		"123.ns.svc":                        false, // all-digit label: see release notes
+		"s.123.svc":                         false,
+		"0xdeadbeef.ns.svc":                 false, // 0x-hex label
+		"-a.ns.svc":                         false,
+		"a-.ns.svc":                         false,
+	} {
+		require.Equal(t, want, validDNSName(host), host)
+	}
 }
