@@ -57,7 +57,6 @@ import (
 	"github.com/antinvestor/service-trustage/gen/go/signal/v1/signalv1connect"
 	workflowv1 "github.com/antinvestor/service-trustage/gen/go/workflow/v1"
 	"github.com/antinvestor/service-trustage/gen/go/workflow/v1/workflowv1connect"
-	"github.com/antinvestor/service-trustage/pkg/httpauth"
 	"github.com/antinvestor/service-trustage/pkg/telemetry"
 	eventv1spec "github.com/antinvestor/service-trustage/proto/event/v1"
 	runtimev1spec "github.com/antinvestor/service-trustage/proto/runtime/v1"
@@ -399,7 +398,7 @@ func main() { //nolint:funlen,gocyclo,gocognit,cyclop // main wires roles, queue
 		publicMux.Handle("/openapi/event.yaml", handlers.EmbeddedSpecHandler(eventv1spec.APISpecFile))
 		publicMux.Handle("/openapi/runtime.yaml", handlers.EmbeddedSpecHandler(runtimev1spec.APISpecFile))
 		publicMux.Handle("/openapi/signal.yaml", handlers.EmbeddedSpecHandler(signalv1spec.APISpecFile))
-		publicMux.Handle("/", ingressHTTPHandler(
+		publicMux.Handle("/", handlers.IngressHTTPHandler(
 			formHandler, webhookReceiveHandler, sm.GetAuthenticator(ctx), tenancyAccessChecker,
 		))
 	}
@@ -572,24 +571,4 @@ func setupConnectorRegistry(
 	}
 
 	return registry
-}
-
-// ingressHTTPHandler serves the plain-HTTP form and webhook ingress routes.
-// Neither has its own signature verification, so both require a bearer token
-// and partition access exactly like the Connect APIs.
-func ingressHTTPHandler(
-	formHandler *handlers.FormHandler,
-	webhookReceiveHandler *handlers.WebhookReceiveHandler,
-	authn security.Authenticator,
-	tenancyAccessChecker *authorizer.TenancyAccessChecker,
-) http.Handler {
-	protectedMux := http.NewServeMux()
-	protectedMux.HandleFunc("POST /api/v1/forms/{form_id}/submit", formHandler.SubmitForm)
-	protectedMux.HandleFunc("POST /api/v1/webhooks/{webhook_id}", webhookReceiveHandler.ReceiveWebhook)
-
-	return httpauth.Protect(
-		handlers.RequestIDMiddleware(handlers.LimitBodySize(protectedMux)),
-		authn,
-		tenancyAccessChecker,
-	)
 }

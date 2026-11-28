@@ -18,9 +18,10 @@ import (
 	"strconv"
 	"time"
 
-	frameconfig "github.com/pitabwire/frame/v3/config"
 	"net/url"
 	"testing"
+
+	frameconfig "github.com/pitabwire/frame/v3/config"
 )
 
 func TestInjectQueryParam_ReplacesExisting(t *testing.T) {

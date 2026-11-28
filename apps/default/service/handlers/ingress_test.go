@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package main
+package handlers_test
 
 import (
 	"net/http"
@@ -37,7 +37,7 @@ func TestIngressHTTPHandler_RequiresAuthentication(t *testing.T) {
 			newHandler := func(allow bool) (http.Handler, *httpauthtest.Authenticator) {
 				authn := &httpauthtest.Authenticator{}
 				checker := authorizer.NewTenancyAccessChecker(&httpauthtest.Authorizer{Allow: allow}, "tenancy_access")
-				return ingressHTTPHandler(
+				return handlers.IngressHTTPHandler(
 					handlers.NewFormHandler(nil, nil, nil),
 					handlers.NewWebhookReceiveHandler(nil, nil, nil),
 					authn,

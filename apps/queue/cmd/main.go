@@ -107,7 +107,6 @@ func newHTTPHandler(
 	return publicMux
 }
 
-//nolint:funlen // wiring and dependency setup is intentionally verbose
 func main() {
 	ctx := context.Background()
 

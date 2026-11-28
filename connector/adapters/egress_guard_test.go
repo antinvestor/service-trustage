@@ -153,7 +153,12 @@ func TestEgressGuard_RedirectToPrivateIPIsBlocked(t *testing.T) {
 	defer internal.Close()
 
 	public := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, "http://metadata.attacker.example:"+serverPort(t, internal)+"/latest/meta-data", http.StatusFound)
+		http.Redirect(
+			w,
+			r,
+			"http://metadata.attacker.example:"+serverPort(t, internal)+"/latest/meta-data",
+			http.StatusFound,
+		)
 	}))
 	defer public.Close()
 
@@ -282,7 +287,7 @@ func TestEgressGuard_DialBlocksLoopbackWithoutPriorValidation(t *testing.T) {
 	t.Parallel()
 
 	var hits atomic.Int32
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {
 		hits.Add(1)
 	}))
 	defer srv.Close()
