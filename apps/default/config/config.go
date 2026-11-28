@@ -122,21 +122,25 @@ type Config struct {
 	ExecWorkerMaxAckPending  int `env:"EXEC_WORKER_MAX_ACK_PENDING"  envDefault:"1000"`
 	EventRouterMaxAckPending int `env:"EVENT_ROUTER_MAX_ACK_PENDING" envDefault:"1000"`
 
+	// natspubsub decodes stream_max_age (like every stream_max_* setting) as
+	// an integer, so JetStream ages are written in nanoseconds:
+	// 86400000000000 = 24h, 2592000000000000 = 720h (30d).
+
 	// Queue: Execution Dispatch (publisher).
 	QueueExecDispatchName string `env:"QUEUE_EXEC_DISPATCH_NAME" envDefault:"exec-dispatch"`
-	QueueExecDispatchURL  string `env:"QUEUE_EXEC_DISPATCH_URL"  envDefault:"nats://localhost:4222?jetstream=true&stream_name=wf-executions&stream_subjects=wf.exec.%3E&stream_retention=limits&stream_max_age=24h&stream_storage=file&stream_num_replicas=1&subject=wf.exec.dispatch"`
+	QueueExecDispatchURL  string `env:"QUEUE_EXEC_DISPATCH_URL"  envDefault:"nats://localhost:4222?jetstream=true&stream_name=wf-executions&stream_subjects=wf.exec.%3E&stream_retention=limits&stream_max_age=86400000000000&stream_storage=file&stream_num_replicas=1&subject=wf.exec.dispatch"`
 
 	// Queue: Execution Worker (subscriber).
 	QueueExecWorkerName string `env:"QUEUE_EXEC_WORKER_NAME" envDefault:"exec-worker"`
-	QueueExecWorkerURL  string `env:"QUEUE_EXEC_WORKER_URL"  envDefault:"nats://localhost:4222?jetstream=true&stream_name=wf-executions&stream_subjects=wf.exec.%3E&stream_retention=limits&stream_max_age=24h&stream_storage=file&stream_num_replicas=1&consumer_durable_name=exec-worker&consumer_ack_policy=explicit&consumer_max_deliver=3&consumer_ack_wait=30s&consumer_max_ack_pending=1000&consumer_deliver_policy=all&subject=wf.exec.dispatch"`
+	QueueExecWorkerURL  string `env:"QUEUE_EXEC_WORKER_URL"  envDefault:"nats://localhost:4222?jetstream=true&stream_name=wf-executions&stream_subjects=wf.exec.%3E&stream_retention=limits&stream_max_age=86400000000000&stream_storage=file&stream_num_replicas=1&consumer_durable_name=exec-worker&consumer_ack_policy=explicit&consumer_max_deliver=3&consumer_ack_wait=30s&consumer_max_ack_pending=1000&consumer_deliver_policy=all&subject=wf.exec.dispatch"`
 
 	// Queue: Event Ingest (publisher).
 	QueueEventIngestName string `env:"QUEUE_EVENT_INGEST_NAME" envDefault:"event-ingest"`
-	QueueEventIngestURL  string `env:"QUEUE_EVENT_INGEST_URL"  envDefault:"nats://localhost:4222?jetstream=true&stream_name=wf-events&stream_subjects=wf.events.%3E&stream_retention=limits&stream_max_age=720h&stream_storage=file&stream_num_replicas=1&subject=wf.events.%3E"`
+	QueueEventIngestURL  string `env:"QUEUE_EVENT_INGEST_URL"  envDefault:"nats://localhost:4222?jetstream=true&stream_name=wf-events&stream_subjects=wf.events.%3E&stream_retention=limits&stream_max_age=2592000000000000&stream_storage=file&stream_num_replicas=1&subject=wf.events.%3E"`
 
 	// Queue: Event Router (subscriber).
 	QueueEventRouterName string `env:"QUEUE_EVENT_ROUTER_NAME" envDefault:"event-router"`
-	QueueEventRouterURL  string `env:"QUEUE_EVENT_ROUTER_URL"  envDefault:"nats://localhost:4222?jetstream=true&stream_name=wf-events&stream_subjects=wf.events.%3E&stream_retention=limits&stream_max_age=720h&stream_storage=file&stream_num_replicas=1&consumer_durable_name=event-router&consumer_ack_policy=explicit&consumer_max_deliver=3&consumer_ack_wait=10s&consumer_max_ack_pending=1000&consumer_deliver_policy=all&subject=wf.events.%3E"`
+	QueueEventRouterURL  string `env:"QUEUE_EVENT_ROUTER_URL"  envDefault:"nats://localhost:4222?jetstream=true&stream_name=wf-events&stream_subjects=wf.events.%3E&stream_retention=limits&stream_max_age=2592000000000000&stream_storage=file&stream_num_replicas=1&consumer_durable_name=event-router&consumer_ack_policy=explicit&consumer_max_deliver=3&consumer_ack_wait=10s&consumer_max_ack_pending=1000&consumer_deliver_policy=all&subject=wf.events.%3E"`
 
 	// Reconcile / wake push subscribers (Frame push:// or pull URLs).
 	// Defaults use mem:// for local safety; production sets push:// or nats/gcppubsub.
