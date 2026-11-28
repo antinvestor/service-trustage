@@ -21,8 +21,8 @@ import (
 	"github.com/pitabwire/frame/v3"
 	"github.com/pitabwire/frame/v3/config"
 	"github.com/pitabwire/frame/v3/datastore"
+	"github.com/pitabwire/frame/v3/security"
 	"github.com/pitabwire/frame/v3/security/authorizer"
-	securityhttp "github.com/pitabwire/frame/v3/security/interceptors/httptor"
 	"github.com/pitabwire/util"
 
 	appconfig "github.com/antinvestor/service-trustage/apps/queue/config"
@@ -31,9 +31,82 @@ import (
 	appcache "github.com/antinvestor/service-trustage/apps/queue/service/cache"
 	"github.com/antinvestor/service-trustage/apps/queue/service/handlers"
 	"github.com/antinvestor/service-trustage/apps/queue/service/repository"
+	"github.com/antinvestor/service-trustage/pkg/httpauth"
 )
 
-//nolint:funlen // wiring and dependency setup is intentionally verbose
+func setupRoutes(
+	defHandler *handlers.QueueDefinitionHandler,
+	itemHandler *handlers.QueueItemHandler,
+	counterHandler *handlers.QueueCounterHandler,
+	statsHandler *handlers.QueueStatsHandler,
+	dbManager datastore.Manager,
+) (*http.ServeMux, *http.ServeMux) {
+	protectedMux := http.NewServeMux()
+
+	// Queue definition endpoints.
+	protectedMux.HandleFunc("POST /api/v1/queues", defHandler.Create)
+	protectedMux.HandleFunc("GET /api/v1/queues", defHandler.List)
+	protectedMux.HandleFunc("GET /api/v1/queues/{id}", defHandler.Get)
+	protectedMux.HandleFunc("PUT /api/v1/queues/{id}", defHandler.Update)
+	protectedMux.HandleFunc("DELETE /api/v1/queues/{id}", defHandler.Delete)
+
+	// Queue item endpoints.
+	protectedMux.HandleFunc("POST /api/v1/queues/{queue_id}/items", itemHandler.Enqueue)
+	protectedMux.HandleFunc("GET /api/v1/queues/{queue_id}/items", itemHandler.ListWaiting)
+	protectedMux.HandleFunc("GET /api/v1/items/{id}", itemHandler.Get)
+	protectedMux.HandleFunc("GET /api/v1/items/{id}/position", itemHandler.GetPosition)
+	protectedMux.HandleFunc("POST /api/v1/items/{id}/cancel", itemHandler.Cancel)
+	protectedMux.HandleFunc("POST /api/v1/items/{id}/no-show", itemHandler.NoShow)
+	protectedMux.HandleFunc("POST /api/v1/items/{id}/requeue", itemHandler.Requeue)
+	protectedMux.HandleFunc("POST /api/v1/items/{id}/transfer", itemHandler.Transfer)
+
+	// Counter endpoints.
+	protectedMux.HandleFunc("POST /api/v1/queues/{queue_id}/counters", counterHandler.Create)
+	protectedMux.HandleFunc("GET /api/v1/queues/{queue_id}/counters", counterHandler.List)
+	protectedMux.HandleFunc("POST /api/v1/counters/{id}/open", counterHandler.Open)
+	protectedMux.HandleFunc("POST /api/v1/counters/{id}/close", counterHandler.Close)
+	protectedMux.HandleFunc("POST /api/v1/counters/{id}/pause", counterHandler.Pause)
+	protectedMux.HandleFunc("POST /api/v1/counters/{id}/call-next", counterHandler.CallNext)
+	protectedMux.HandleFunc("POST /api/v1/counters/{id}/begin-service", counterHandler.BeginService)
+	protectedMux.HandleFunc("POST /api/v1/counters/{id}/complete-service", counterHandler.CompleteService)
+
+	// Stats endpoint.
+	protectedMux.HandleFunc("GET /api/v1/queues/{queue_id}/stats", statsHandler.GetStats)
+
+	// Health checks.
+	publicMux := http.NewServeMux()
+	publicMux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("ok"))
+	})
+	publicMux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
+		pool := dbManager.GetPool(r.Context(), datastore.DefaultPoolName)
+		if pool == nil {
+			http.Error(w, "database not ready", http.StatusServiceUnavailable)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("ok"))
+	})
+
+	return publicMux, protectedMux
+}
+
+// newHTTPHandler mounts the protected API behind bearer-token authentication
+// and the tenancy check. Health checks registered on publicMux stay public.
+func newHTTPHandler(
+	publicMux, protectedMux *http.ServeMux,
+	authn security.Authenticator,
+	tenancyAccessChecker *authorizer.TenancyAccessChecker,
+) http.Handler {
+	publicMux.Handle("/", httpauth.Protect(
+		handlers.RequestIDMiddleware(handlers.LimitBodySize(protectedMux)),
+		authn,
+		tenancyAccessChecker,
+	))
+	return publicMux
+}
+
 func main() {
 	ctx := context.Background()
 
@@ -102,60 +175,11 @@ func main() {
 	counterHandler := handlers.NewQueueCounterHandler(mgr)
 	statsHandler := handlers.NewQueueStatsHandler(stats)
 
-	protectedMux := http.NewServeMux()
-
-	// Queue definition endpoints.
-	protectedMux.HandleFunc("POST /api/v1/queues", defHandler.Create)
-	protectedMux.HandleFunc("GET /api/v1/queues", defHandler.List)
-	protectedMux.HandleFunc("GET /api/v1/queues/{id}", defHandler.Get)
-	protectedMux.HandleFunc("PUT /api/v1/queues/{id}", defHandler.Update)
-	protectedMux.HandleFunc("DELETE /api/v1/queues/{id}", defHandler.Delete)
-
-	// Queue item endpoints.
-	protectedMux.HandleFunc("POST /api/v1/queues/{queue_id}/items", itemHandler.Enqueue)
-	protectedMux.HandleFunc("GET /api/v1/queues/{queue_id}/items", itemHandler.ListWaiting)
-	protectedMux.HandleFunc("GET /api/v1/items/{id}", itemHandler.Get)
-	protectedMux.HandleFunc("GET /api/v1/items/{id}/position", itemHandler.GetPosition)
-	protectedMux.HandleFunc("POST /api/v1/items/{id}/cancel", itemHandler.Cancel)
-	protectedMux.HandleFunc("POST /api/v1/items/{id}/no-show", itemHandler.NoShow)
-	protectedMux.HandleFunc("POST /api/v1/items/{id}/requeue", itemHandler.Requeue)
-	protectedMux.HandleFunc("POST /api/v1/items/{id}/transfer", itemHandler.Transfer)
-
-	// Counter endpoints.
-	protectedMux.HandleFunc("POST /api/v1/queues/{queue_id}/counters", counterHandler.Create)
-	protectedMux.HandleFunc("GET /api/v1/queues/{queue_id}/counters", counterHandler.List)
-	protectedMux.HandleFunc("POST /api/v1/counters/{id}/open", counterHandler.Open)
-	protectedMux.HandleFunc("POST /api/v1/counters/{id}/close", counterHandler.Close)
-	protectedMux.HandleFunc("POST /api/v1/counters/{id}/pause", counterHandler.Pause)
-	protectedMux.HandleFunc("POST /api/v1/counters/{id}/call-next", counterHandler.CallNext)
-	protectedMux.HandleFunc("POST /api/v1/counters/{id}/begin-service", counterHandler.BeginService)
-	protectedMux.HandleFunc("POST /api/v1/counters/{id}/complete-service", counterHandler.CompleteService)
-
-	// Stats endpoint.
-	protectedMux.HandleFunc("GET /api/v1/queues/{queue_id}/stats", statsHandler.GetStats)
-
-	// Health checks.
-	publicMux := http.NewServeMux()
-	publicMux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte("ok"))
-	})
-	publicMux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
-		pool := dbManager.GetPool(r.Context(), datastore.DefaultPoolName)
-		if pool == nil {
-			http.Error(w, "database not ready", http.StatusServiceUnavailable)
-			return
-		}
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte("ok"))
-	})
-	publicMux.Handle("/", securityhttp.TenancyAccessMiddleware(
-		handlers.RequestIDMiddleware(handlers.LimitBodySize(protectedMux)),
-		tenancyAccessChecker,
-	))
+	publicMux, protectedMux := setupRoutes(defHandler, itemHandler, counterHandler, statsHandler, dbManager)
+	httpHandler := newHTTPHandler(publicMux, protectedMux, sm.GetAuthenticator(ctx), tenancyAccessChecker)
 
 	svc.Init(ctx,
-		frame.WithHTTPHandler(publicMux),
+		frame.WithHTTPHandler(httpHandler),
 	)
 
 	log.Info("starting queue service",
