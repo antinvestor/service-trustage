@@ -34,9 +34,12 @@ const MaxEventLogPayloadBytes = 1 << 20 // 1 MiB
 type EventLog struct {
 	data.BaseModel `gorm:"embedded"`
 
-	EventType         string     `gorm:"column:event_type;not null"`
-	Source            string     `gorm:"column:source"`
-	IdempotencyKey    string     `gorm:"column:idempotency_key"`
+	EventType string `gorm:"column:event_type;not null"`
+	Source    string `gorm:"column:source"`
+	// IdempotencyKey is optional. default:null makes GORM omit an empty key
+	// from the INSERT, so a missing key is stored as NULL rather than '' and
+	// never collides with another keyless event in the unique index.
+	IdempotencyKey    string     `gorm:"column:idempotency_key;default:null"`
 	Payload           string     `gorm:"column:payload;type:jsonb;not null"`
 	Published         bool       `gorm:"column:published;not null;default:false"`
 	PublishedAt       *time.Time `gorm:"column:published_at"`

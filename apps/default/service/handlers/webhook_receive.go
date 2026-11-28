@@ -15,9 +15,11 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/pitabwire/util"
 
@@ -90,8 +92,10 @@ func (h *WebhookReceiveHandler) ReceiveWebhook(w http.ResponseWriter, r *http.Re
 
 	payloadBytes, _ := json.Marshal(payload)
 
-	// Use webhook_id + content hash for idempotency.
-	idempotencyKey := r.Header.Get("Idempotency-Key")
+	// The Idempotency-Key header is optional. Without it every delivery is a
+	// new event: the empty key is stored as NULL, which the partial unique
+	// index on event_log ignores.
+	idempotencyKey := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
 
 	eventLog := &models.EventLog{
 		EventType:      "webhook.received",
@@ -101,6 +105,13 @@ func (h *WebhookReceiveHandler) ReceiveWebhook(w http.ResponseWriter, r *http.Re
 	}
 
 	if err := h.eventRepo.Create(ctx, eventLog); err != nil {
+		// A redelivery with the same key loses the race on the unique index;
+		// answer with the event that was stored first.
+		if existing := h.findDuplicate(ctx, idempotencyKey, err); existing != nil {
+			writeWebhookAccepted(w, existing.ID, webhookID, true)
+			return
+		}
+
 		log.WithError(err).Error("failed to store webhook event", "webhook_id", webhookID)
 		http.Error(w, "failed to process webhook", http.StatusInternalServerError)
 
@@ -116,12 +127,40 @@ func (h *WebhookReceiveHandler) ReceiveWebhook(w http.ResponseWriter, r *http.Re
 		"webhook_id", webhookID,
 	)
 
+	writeWebhookAccepted(w, eventLog.ID, webhookID, false)
+}
+
+// findDuplicate returns the stored event when createErr is a unique-key
+// violation on a non-empty idempotency key, and nil otherwise.
+func (h *WebhookReceiveHandler) findDuplicate(
+	ctx context.Context,
+	idempotencyKey string,
+	createErr error,
+) *models.EventLog {
+	if idempotencyKey == "" || !isDuplicateRecordError(createErr) {
+		return nil
+	}
+
+	existing, err := h.eventRepo.FindByIdempotencyKey(ctx, idempotencyKey)
+	if err != nil {
+		return nil
+	}
+
+	return existing
+}
+
+func writeWebhookAccepted(w http.ResponseWriter, eventID, webhookID string, idempotent bool) {
+	resp := map[string]any{
+		"event_id":   eventID,
+		"webhook_id": webhookID,
+	}
+	if idempotent {
+		resp["idempotent"] = true
+	}
+
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusAccepted)
-	_ = json.NewEncoder(w).Encode(map[string]any{
-		"event_id":   eventLog.ID,
-		"webhook_id": webhookID,
-	})
+	_ = json.NewEncoder(w).Encode(resp)
 }
 
 // extractHeaders captures select safe headers from the request for context.
