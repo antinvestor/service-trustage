@@ -16,10 +16,8 @@ package adapters
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net"
-	"net/url"
 	"os"
 	"strings"
 )
@@ -43,65 +41,19 @@ const trustedURLHostSuffixesEnv = "TRUSTAGE_URL_TRUSTED_HOST_SUFFIXES"
 //nolint:gochecknoglobals // immutable default list
 var defaultTrustedHostSuffixes = []string{".svc", ".svc.cluster.local"}
 
-// validateExternalURL checks that a URL is safe to call (no SSRF to internal networks).
+// validateExternalURL checks that a URL is safe to call (no SSRF to internal
+// networks). It fails closed: a host that cannot be resolved is rejected.
 //
 // Hostnames matching a trusted suffix (see trustedURLHostSuffixesEnv) skip
 // the private-IP check because in those cases the private address comes
 // from the operator's intentional cluster topology, not user-supplied
 // data steering us to an internal target.
+//
+// Validation alone is a check-time decision; callers must also send the
+// request through EgressTransport and EgressCheckRedirect so redirects and
+// the connect-time address are held to the same policy.
 func validateExternalURL(ctx context.Context, rawURL string) error {
-	parsed, err := url.Parse(rawURL)
-	if err != nil {
-		return fmt.Errorf("invalid URL: %w", err)
-	}
-
-	// Require HTTPS or HTTP scheme.
-	scheme := strings.ToLower(parsed.Scheme)
-	if scheme != "https" && scheme != "http" {
-		return fmt.Errorf("unsupported scheme %q: only http and https are allowed", parsed.Scheme)
-	}
-
-	// Extract hostname (without port).
-	hostname := parsed.Hostname()
-	if hostname == "" {
-		return errors.New("URL must have a hostname")
-	}
-
-	lower := strings.ToLower(hostname)
-
-	// Trusted in-cluster DNS suffix → skip both the .local block below and
-	// the IP-range check. ".svc.cluster.local" would otherwise be caught
-	// by the ".local" suffix rule.
-	if isTrustedHostSuffix(lower) {
-		return nil
-	}
-
-	// Block known internal/metadata hostnames.
-	if lower == "localhost" || lower == "metadata.google.internal" ||
-		strings.HasSuffix(lower, ".internal") || strings.HasSuffix(lower, ".local") {
-		return fmt.Errorf("URL hostname %q is not allowed: internal hostname", hostname)
-	}
-
-	// Resolve the hostname and check for private IPs.
-	ips, lookupErr := net.DefaultResolver.LookupHost(ctx, hostname)
-	if lookupErr != nil {
-		// If DNS resolution fails, allow the request to proceed.
-		// The HTTP client will fail with a more descriptive error.
-		return nil //nolint:nilerr // intentional: DNS failure should not block the request
-	}
-
-	for _, ipStr := range ips {
-		ip := net.ParseIP(ipStr)
-		if ip == nil {
-			continue
-		}
-
-		if isPrivateIP(ip) {
-			return fmt.Errorf("URL hostname %q resolves to private IP %s", hostname, ipStr)
-		}
-	}
-
-	return nil
+	return defaultEgressGuard.validate(ctx, rawURL)
 }
 
 // isTrustedHostSuffix reports whether the lowercased hostname matches one
@@ -165,6 +117,11 @@ func isPrivateIP(ip net.IP) bool {
 		{mustParseCIDR("198.18.0.0/15")},  // Benchmark testing.
 		{mustParseCIDR("224.0.0.0/4")},    // Multicast.
 		{mustParseCIDR("240.0.0.0/4")},    // Reserved.
+	}
+
+	if ip.IsUnspecified() || ip.IsLoopback() || ip.IsPrivate() ||
+		ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast() {
+		return true
 	}
 
 	for _, r := range privateRanges {

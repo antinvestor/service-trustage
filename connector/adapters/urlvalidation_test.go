@@ -104,3 +104,17 @@ func TestIsTrustedHostSuffix_BoundaryMatchOnly(t *testing.T) {
 		t.Fatal("expected FQDN Service DNS to match")
 	}
 }
+
+// A host that does not resolve used to pass validation; it must now fail
+// closed. ".invalid" is reserved and never resolves (RFC 6761).
+func TestValidateExternalURL_UnresolvableHostFailsClosed(t *testing.T) {
+	t.Parallel()
+
+	err := validateExternalURL(context.Background(), "https://does-not-exist.invalid/hook")
+	if err == nil {
+		t.Fatal("validateExternalURL returned nil for an unresolvable host; want an error")
+	}
+	if !strings.Contains(err.Error(), "cannot resolve") {
+		t.Fatalf("error = %q; want cannot-resolve error", err)
+	}
+}

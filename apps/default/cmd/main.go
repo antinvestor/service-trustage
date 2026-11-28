@@ -27,6 +27,7 @@ import (
 	"connectrpc.com/connect/v2/connecthttp"
 	"github.com/antinvestor/common/v3/permissions"
 	"github.com/pitabwire/frame/v3"
+	frameclient "github.com/pitabwire/frame/v3/client"
 	"github.com/pitabwire/frame/v3/config"
 	"github.com/pitabwire/frame/v3/datastore"
 	"github.com/pitabwire/frame/v3/datastore/pool"
@@ -159,7 +160,15 @@ func main() { //nolint:funlen,gocyclo,gocognit,cyclop // main wires roles, queue
 	if routesErr != nil {
 		log.WithError(routesErr).Fatal("invalid TRUSTAGE_CONNECT_ROUTES")
 	}
-	registry := setupConnectorRegistry(httpClient, connectRoutes)
+	// Steps that call user-supplied URLs go through the SSRF egress guard:
+	// every redirect hop is re-validated and the dialer only connects to
+	// addresses it has checked. connect.call keeps the shared client because
+	// it only reaches operator-configured routes and trusted hosts.
+	egressClient := svc.HTTPClientManager().Client(ctx,
+		frameclient.WithHTTPTransport(adapters.EgressTransport()),
+		frameclient.WithHTTPCheckRedirect(adapters.EgressCheckRedirect),
+	)
+	registry := setupConnectorRegistry(egressClient, httpClient, connectRoutes)
 
 	rawCache, cacheErr := appcache.SetupCache(cfg.ValkeyCacheURL, cfg.CacheRequireValkey)
 	if cacheErr != nil {
@@ -535,21 +544,24 @@ func multiPermissionPublisher(
 	}
 }
 
-func setupConnectorRegistry(httpClient *http.Client, connectRoutes adapters.ConnectRoutes) *connector.Registry {
+func setupConnectorRegistry(
+	egressClient, serviceClient *http.Client,
+	connectRoutes adapters.ConnectRoutes,
+) *connector.Registry {
 	registry := connector.NewRegistry()
 
 	allAdapters := []connector.Adapter{
-		adapters.NewWebhookAdapter(httpClient),
-		adapters.NewHTTPAdapter(httpClient),
-		adapters.NewConnectCallAdapter(httpClient, connectRoutes),
-		adapters.NewNotificationSendAdapter(httpClient),
-		adapters.NewNotificationStatusAdapter(httpClient),
-		adapters.NewPaymentInitiateAdapter(httpClient),
-		adapters.NewPaymentVerifyAdapter(httpClient),
+		adapters.NewWebhookAdapter(egressClient),
+		adapters.NewHTTPAdapter(egressClient),
+		adapters.NewConnectCallAdapter(serviceClient, connectRoutes),
+		adapters.NewNotificationSendAdapter(egressClient),
+		adapters.NewNotificationStatusAdapter(egressClient),
+		adapters.NewPaymentInitiateAdapter(egressClient),
+		adapters.NewPaymentVerifyAdapter(egressClient),
 		adapters.NewDataTransformAdapter(),
 		adapters.NewLogEntryAdapter(),
 		adapters.NewFormValidateAdapter(),
-		adapters.NewApprovalRequestAdapter(httpClient),
+		adapters.NewApprovalRequestAdapter(egressClient),
 		adapters.NewAIChatAdapter(),
 	}
 
