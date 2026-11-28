@@ -102,7 +102,7 @@ func (a *HTTPAdapter) Execute( //nolint:funlen,gocognit // HTTP request building
 	rawURL, _ := req.Input["url"].(string)
 	method, _ := req.Input["method"].(string)
 
-	client, authErr := a.auth.resolveStepClient(req.Input, rawURL, a.client)
+	client, authErr := a.auth.resolveStepClient(ctx, req, rawURL, a.client)
 	if authErr != nil {
 		return nil, authErr
 	}

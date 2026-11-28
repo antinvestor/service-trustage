@@ -20,9 +20,12 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"golang.org/x/oauth2"
@@ -80,13 +83,20 @@ func (rs *recordingServer) authHeaders() []string {
 
 // stepClients returns a no-auth egress client and a service-token client
 // over the same scripted guard, the way main.go builds them.
-func stepClients(g *egressGuard, ts oauth2.TokenSource) (*http.Client, *http.Client) {
+func stepClients(g *egressGuard, ts oauth2.TokenSource, allow HostAllowFunc) (*http.Client, *http.Client) {
 	egress := guardedClient(g)
 	service := &http.Client{
-		Transport:     NewServiceAuthTransport(g.transport(), ts),
-		CheckRedirect: g.serviceAuthCheckRedirect,
+		Transport:     NewServiceAuthTransport(g.transport(), ts, allow),
+		CheckRedirect: g.serviceAuthRedirectPolicy(allow),
 	}
 	return egress, service
+}
+
+func mustHosts(t *testing.T, spec string) ServiceAuthHosts {
+	t.Helper()
+	h, err := ParseServiceAuthHosts(spec)
+	require.NoError(t, err)
+	return h
 }
 
 type stepAdapterCase struct {
@@ -138,7 +148,10 @@ func TestStepAuth_ModesAndTrust(t *testing.T) {
 		extra    map[string]any
 		implicit bool
 		noClient bool
-		want     outcome
+		// allowlist is TRUSTAGE_SERVICE_AUTH_HOSTS; "" means the default
+		// "api.platform.svc", "-" means empty, and PORT is the target port.
+		allowlist string
+		want      outcome
 	}{
 		{
 			name: "default mode sends no platform token to a trusted host",
@@ -178,7 +191,7 @@ func TestStepAuth_ModesAndTrust(t *testing.T) {
 			name:  "mode service is refused for an untrusted host",
 			host:  "public",
 			extra: map[string]any{"auth": map[string]any{"mode": "service"}},
-			want:  outcome{code: "SERVICE_AUTH_UNTRUSTED_HOST"},
+			want:  outcome{code: "SERVICE_AUTH_HOST_NOT_ALLOWED"},
 		},
 		{
 			name: "mode service cannot be combined with a step Authorization",
@@ -253,11 +266,20 @@ func TestStepAuth_ModesAndTrust(t *testing.T) {
 					"api.platform.svc": {{"127.0.0.1"}},
 					"public.example":   {{"127.0.0.1"}},
 				}), loopbackIsPublic)
+				spec := tc.allowlist
+				switch spec {
+				case "":
+					spec = "api.platform.svc"
+				case "-":
+					spec = ""
+				}
+				hosts := mustHosts(t, strings.ReplaceAll(spec, "PORT", port))
 				ts := &countingTokenSource{}
-				egress, service := stepClients(g, ts)
+				egress, service := stepClients(g, ts, hosts.Allows)
 
 				opts := []StepAuthOption{
 					WithImplicitServiceAuthForTrustedHosts(tc.implicit),
+					WithServiceAuthHosts(hosts),
 					withEgressGuard(g),
 				}
 				if !tc.noClient {
@@ -328,7 +350,8 @@ func TestServiceAuthTransport_TokenOnlyForTrustedHosts(t *testing.T) {
 
 			target := newRecordingServer(t, nil)
 			g := trustTestGuard()
-			client := &http.Client{Transport: NewServiceAuthTransport(g.transport(), &countingTokenSource{})}
+			allow := mustHosts(t, "api.platform.svc").Allows
+			client := &http.Client{Transport: NewServiceAuthTransport(g.transport(), &countingTokenSource{}, allow)}
 
 			require.NoError(t, doGet(t, client, "http://"+tc.host+":"+serverPort(t, target.Server), tc.preset))
 			require.Equal(t, []string{tc.wantAuth}, target.authHeaders())
@@ -379,9 +402,10 @@ func TestServiceAuthClient_RedirectOffTrustedSetDropsToken(t *testing.T) {
 
 			g := trustTestGuard()
 			ts := &countingTokenSource{}
-			_, client := stepClients(g, ts)
+			allow := mustHosts(t, "api.platform.svc,other.platform.svc").Allows
+			_, client := stepClients(g, ts, allow)
 			if tc.permissive {
-				client = &http.Client{Transport: NewServiceAuthTransport(g.transport(), ts)}
+				client = &http.Client{Transport: NewServiceAuthTransport(g.transport(), ts, allow)}
 			}
 
 			err := doGet(t, client, "http://api.platform.svc:"+serverPort(t, redirector.Server)+"/start", "")
@@ -404,9 +428,89 @@ func TestServiceAuthTransport_TokenErrorFailsRequest(t *testing.T) {
 
 	target := newRecordingServer(t, nil)
 	client := &http.Client{Transport: NewServiceAuthTransport(trustTestGuard().transport(),
-		&countingTokenSource{err: errors.New("idp down")})}
+		&countingTokenSource{err: errors.New("idp down")}, mustHosts(t, "api.platform.svc").Allows)}
 
 	err := doGet(t, client, "http://api.platform.svc:"+serverPort(t, target.Server), "")
 	require.ErrorContains(t, err, "idp down")
 	require.Empty(t, target.authHeaders(), "no unauthenticated fallback request")
+}
+
+// blockingTokenSource never answers until released.
+type blockingTokenSource struct{ release chan struct{} }
+
+func (b *blockingTokenSource) Token() (*oauth2.Token, error) {
+	<-b.release
+	return &oauth2.Token{AccessToken: testServiceToken}, nil
+}
+
+func TestServiceAuthTransport_TokenFetchHonoursRequestDeadline(t *testing.T) {
+	t.Parallel()
+
+	target := newRecordingServer(t, nil)
+	ts := &blockingTokenSource{release: make(chan struct{})}
+	defer close(ts.release)
+	client := &http.Client{Transport: NewServiceAuthTransport(trustTestGuard().transport(), ts,
+		mustHosts(t, "api.platform.svc").Allows)}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
+		"http://api.platform.svc:"+serverPort(t, target.Server), nil)
+	require.NoError(t, err)
+
+	start := time.Now()
+	resp, err := client.Do(req)
+	if resp != nil {
+		_ = resp.Body.Close()
+	}
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	require.Less(t, time.Since(start), 2*time.Second, "a stuck identity provider must not hold the step")
+	require.Empty(t, target.authHeaders())
+}
+
+func TestParseServiceAuthHosts(t *testing.T) {
+	t.Parallel()
+
+	valid := []string{"", " ", "billing.platform.svc", "Billing.Platform.SVC.", "a.svc:8080, b.svc ,c.example.com:443"}
+	for _, spec := range valid {
+		_, err := ParseServiceAuthHosts(spec)
+		require.NoError(t, err, spec)
+	}
+
+	invalid := []string{
+		"http://billing.svc", "billing.svc/path", "*.svc", "10.0.0.1", "[::1]:80",
+		"::1", "billing.svc:http", "billing.svc:123456", "user@billing.svc", "a..svc",
+	}
+	for _, spec := range invalid {
+		_, err := ParseServiceAuthHosts(spec)
+		require.Error(t, err, spec)
+	}
+}
+
+func TestServiceAuthHosts_Allows(t *testing.T) {
+	t.Parallel()
+
+	hosts := mustHosts(t, "billing.platform.svc, ledger.platform.svc:8443, api.example.com:443")
+	tests := []struct {
+		url  string
+		want bool
+	}{
+		{"http://billing.platform.svc/x", true},
+		{"https://billing.platform.svc:9000/x", true},
+		{"http://BILLING.platform.svc./x", true},
+		{"https://ledger.platform.svc:8443/x", true},
+		{"https://ledger.platform.svc/x", false},
+		{"https://api.example.com/x", true},
+		{"http://api.example.com/x", false},
+		{"http://other.platform.svc/x", false},
+		{"http://billing.platform.svc.evil.example/x", false},
+		{"http://[::1%25billing.platform.svc]/x", false},
+		{"http://10.0.0.1/x", false},
+	}
+	for _, tc := range tests {
+		u, err := url.Parse(tc.url)
+		require.NoError(t, err)
+		require.Equal(t, tc.want, hosts.Allows(u), tc.url)
+	}
+	require.False(t, mustHosts(t, "").Allows(&url.URL{Scheme: "http", Host: "billing.platform.svc"}))
 }

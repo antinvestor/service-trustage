@@ -156,11 +156,14 @@ func main() { //nolint:funlen,gocyclo,gocognit,cyclop // main wires roles, queue
 		log.WithError(routesErr).Fatal("invalid TRUSTAGE_CONNECT_ROUTES")
 	}
 	// Steps that call user-supplied URLs go through the SSRF egress guard and
-	// carry no platform credentials unless they declare auth mode "service".
-	// connect.call keeps the shared, authenticated client because it only
-	// reaches operator-configured routes and trusted hosts.
-	stepClients := newStepHTTPClients(ctx, &cfg)
-	registry := setupConnectorRegistry(stepClients, &cfg, httpClient, connectRoutes)
+	// carry no platform credentials unless they declare auth mode "service"
+	// for a host in TRUSTAGE_SERVICE_AUTH_HOSTS. connect.call carries the
+	// service token only to trusted hosts and operator routes.
+	stepClients, clientsErr := newStepHTTPClients(ctx, &cfg, connectRoutes)
+	if clientsErr != nil {
+		log.WithError(clientsErr).Fatal("invalid step client configuration")
+	}
+	registry := setupConnectorRegistry(stepClients, &cfg, connectRoutes)
 
 	rawCache, cacheErr := appcache.SetupCache(cfg.ValkeyCacheURL, cfg.CacheRequireValkey)
 	if cacheErr != nil {
@@ -539,7 +542,6 @@ func multiPermissionPublisher(
 func setupConnectorRegistry(
 	stepClients stepHTTPClients,
 	cfg *appconfig.Config,
-	serviceClient *http.Client,
 	connectRoutes adapters.ConnectRoutes,
 ) *connector.Registry {
 	registry := connector.NewRegistry()
@@ -549,7 +551,7 @@ func setupConnectorRegistry(
 	allAdapters := []connector.Adapter{
 		adapters.NewWebhookAdapter(egressClient, authOpts...),
 		adapters.NewHTTPAdapter(egressClient, authOpts...),
-		adapters.NewConnectCallAdapter(serviceClient, connectRoutes),
+		adapters.NewConnectCallAdapter(stepClients.connect, connectRoutes),
 		adapters.NewNotificationSendAdapter(egressClient),
 		adapters.NewNotificationStatusAdapter(egressClient),
 		adapters.NewPaymentInitiateAdapter(egressClient),

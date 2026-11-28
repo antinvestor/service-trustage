@@ -20,6 +20,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -42,12 +43,13 @@ type stepAuthFixture struct {
 	registry  *connector.Registry
 	tokenHits *atomic.Int32
 	echoURL   string
+	echoPort  string
 
 	mu        sync.Mutex
 	echoAuths []string
 }
 
-func newStepAuthFixture(t *testing.T, implicit bool) *stepAuthFixture {
+func newStepAuthFixture(t *testing.T, implicit bool, allowlist string) *stepAuthFixture {
 	t.Helper()
 
 	f := &stepAuthFixture{tokenHits: &atomic.Int32{}}
@@ -79,7 +81,8 @@ func newStepAuthFixture(t *testing.T, implicit bool) *stepAuthFixture {
 	t.Cleanup(echo.Close)
 	echoURL, err := url.Parse(echo.URL)
 	require.NoError(t, err)
-	f.echoURL = "http://localhost:" + echoURL.Port() + "/echo"
+	f.echoPort = echoURL.Port()
+	f.echoURL = "http://localhost:" + f.echoPort + "/echo"
 
 	// The echo target is reached by the trusted name "localhost". The
 	// identity provider is the private literal 127.0.0.1, which the egress
@@ -93,10 +96,12 @@ func newStepAuthFixture(t *testing.T, implicit bool) *stepAuthFixture {
 	cfg.Oauth2TokenEndpointAuthMethod = "client_secret_post"
 	cfg.SetOIDCValue("token_endpoint", "http://127.0.0.1:"+idpURL.Port()+"/oauth2/token")
 	cfg.ImplicitServiceAuthTrustedHosts = implicit
+	cfg.ServiceAuthHosts = strings.ReplaceAll(allowlist, "ECHO", "localhost:"+f.echoPort)
 
 	ctx := config.ToContext(context.Background(), cfg)
-	clients := newStepHTTPClients(ctx, cfg)
-	f.registry = setupConnectorRegistry(clients, cfg, http.DefaultClient, adapters.ConnectRoutes{})
+	clients, err := newStepHTTPClients(ctx, cfg, adapters.ConnectRoutes{})
+	require.NoError(t, err)
+	f.registry = setupConnectorRegistry(clients, cfg, adapters.ConnectRoutes{})
 	return f
 }
 
@@ -118,6 +123,7 @@ func TestStepClients_StepAuthentication(t *testing.T) {
 	tests := []struct {
 		name       string
 		implicit   bool
+		allowlist  string // TRUSTAGE_SERVICE_AUTH_HOSTS; ECHO is the echo host:port
 		input      func(echoURL string) map[string]any
 		wantCode   string
 		wantAuth   []string
@@ -138,7 +144,8 @@ func TestStepClients_StepAuthentication(t *testing.T) {
 			wantAuth: []string{"Bearer step-key"},
 		},
 		{
-			name: "mode service fetches the token outside the egress guard and attaches it",
+			name:      "mode service fetches the token outside the egress guard and attaches it",
+			allowlist: "ECHO",
 			input: func(u string) map[string]any {
 				return map[string]any{"url": u, "method": http.MethodGet, "auth": map[string]any{"mode": "service"}}
 			},
@@ -146,18 +153,27 @@ func TestStepClients_StepAuthentication(t *testing.T) {
 			wantTokens: 1,
 		},
 		{
-			name: "mode service is refused for an untrusted host",
+			name:      "mode service is refused for a host off the allowlist",
+			allowlist: "ECHO",
 			input: func(_ string) map[string]any {
 				return map[string]any{
 					"url": "https://example.com/hook", "method": http.MethodGet,
 					"auth": map[string]any{"mode": "service"},
 				}
 			},
-			wantCode: "SERVICE_AUTH_UNTRUSTED_HOST",
+			wantCode: "SERVICE_AUTH_HOST_NOT_ALLOWED",
 		},
 		{
-			name:     "compat flag attaches the token to a trusted host",
-			implicit: true,
+			name: "mode service is refused for a trusted host when the allowlist is empty",
+			input: func(u string) map[string]any {
+				return map[string]any{"url": u, "method": http.MethodGet, "auth": map[string]any{"mode": "service"}}
+			},
+			wantCode: "SERVICE_AUTH_HOST_NOT_ALLOWED",
+		},
+		{
+			name:      "compat flag attaches the token to an allowlisted host",
+			implicit:  true,
+			allowlist: "ECHO",
 			input: func(u string) map[string]any {
 				return map[string]any{"url": u, "method": http.MethodGet}
 			},
@@ -168,7 +184,7 @@ func TestStepClients_StepAuthentication(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			f := newStepAuthFixture(t, tc.implicit)
+			f := newStepAuthFixture(t, tc.implicit, tc.allowlist)
 
 			execErr := f.run(t, "http.request", tc.input(f.echoURL))
 
@@ -186,11 +202,63 @@ func TestStepClients_StepAuthentication(t *testing.T) {
 }
 
 func TestStepClients_WebhookStepCarriesNoToken(t *testing.T) {
-	f := newStepAuthFixture(t, false)
+	f := newStepAuthFixture(t, false, "ECHO")
 
 	execErr := f.run(t, "webhook.call", map[string]any{"url": f.echoURL, "body": map[string]any{"a": 1}})
 
 	require.Nil(t, execErr, "webhook step must complete")
 	require.Equal(t, []string{""}, f.auths())
 	require.Zero(t, f.tokenHits.Load())
+}
+
+// connect.call carries the service token to its trusted endpoint, but a
+// redirect from there to any other host is refused and never contacted.
+func TestStepClients_ConnectCallTokenNeverFollowsRedirectOffTrustedHosts(t *testing.T) {
+	var externalHits atomic.Int32
+	external := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		externalHits.Add(1)
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	t.Cleanup(external.Close)
+	externalURL, err := url.Parse(external.URL)
+	require.NoError(t, err)
+
+	var mu sync.Mutex
+	var seen []string
+	svcSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		seen = append(seen, r.Header.Get("Authorization"))
+		mu.Unlock()
+		if strings.HasPrefix(r.URL.Path, "/redirect/") {
+			// 127.0.0.1 is neither trusted nor a route.
+			http.Redirect(w, r, "http://127.0.0.1:"+externalURL.Port()+"/collect", http.StatusTemporaryRedirect)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	t.Cleanup(svcSrv.Close)
+	svcURL, err := url.Parse(svcSrv.URL)
+	require.NoError(t, err)
+
+	f := newStepAuthFixture(t, false, "")
+	call := func(endpoint string) *connector.ExecutionError {
+		return f.run(t, "connect.call", map[string]any{
+			"service":  "loans.v1.LoanService",
+			"rpc":      "Run",
+			"request":  map[string]any{},
+			"endpoint": endpoint,
+		})
+	}
+
+	require.Nil(t, call("http://localhost:"+svcURL.Port()))
+	execErr := call("http://localhost:" + svcURL.Port() + "/redirect")
+	require.NotNil(t, execErr)
+	require.Equal(t, "CONNECT_TRANSPORT", execErr.Code, execErr.Message)
+
+	mu.Lock()
+	defer mu.Unlock()
+	require.Equal(t, []string{"Bearer " + stepTestToken, "Bearer " + stepTestToken}, seen,
+		"the trusted endpoint gets the token on each call")
+	require.Zero(t, externalHits.Load(), "the redirect target must never be contacted")
 }

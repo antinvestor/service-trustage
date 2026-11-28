@@ -361,19 +361,22 @@ func trustedSuffixSpoofURLs(port string) []string {
 func TestEgressGuard_TrustedSuffixSpoofsAreNotTrusted(t *testing.T) {
 	t.Parallel()
 
-	var hits atomic.Int32
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		hits.Add(1)
-		w.WriteHeader(http.StatusOK)
-	}))
-	defer srv.Close()
-
 	// The system resolver answers IP literals (with their zone) itself, as
 	// in production.
 	g := newEgressGuard(net.DefaultResolver, isPrivateIP)
 
-	for _, raw := range trustedSuffixSpoofURLs(serverPort(t, srv)) {
-		t.Run(raw, func(t *testing.T) {
+	for i := range trustedSuffixSpoofURLs("0") {
+		t.Run(trustedSuffixSpoofURLs("PORT")[i], func(t *testing.T) {
+			t.Parallel()
+
+			var hits atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				hits.Add(1)
+				w.WriteHeader(http.StatusOK)
+			}))
+			defer srv.Close()
+			raw := trustedSuffixSpoofURLs(serverPort(t, srv))[i]
+
 			u, err := url.Parse(raw)
 			require.NoError(t, err)
 			require.False(t, isTrustedURLHost(u), "isTrustedURLHost")
@@ -386,9 +389,9 @@ func TestEgressGuard_TrustedSuffixSpoofsAreNotTrusted(t *testing.T) {
 				_ = resp.Body.Close()
 			}
 			require.Error(t, err, "dial must be blocked")
+			require.Zero(t, hits.Load(), "a spoofed host must not reach the loopback server")
 		})
 	}
-	require.Zero(t, hits.Load(), "no spoofed host may reach the loopback server")
 }
 
 func TestIsTrustedHostname_TrailingDotAndCase(t *testing.T) {

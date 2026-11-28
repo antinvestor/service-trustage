@@ -117,11 +117,36 @@ func (r ConnectRoutes) Resolve(service string) (string, bool) {
 	return "", false
 }
 
+// AllowsServiceToken reports whether a connect.call request to u may carry
+// trustage's service token: u's host is a trusted in-cluster name, or the
+// host and port of an operator route. The connect.call client checks this
+// on every hop, so a redirect from a route to anywhere else drops the token
+// and is refused.
+func (r ConnectRoutes) AllowsServiceToken(u *url.URL) bool {
+	if isTrustedURLHost(u) {
+		return true
+	}
+	host := strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
+	if !isDNSName(host) {
+		return false
+	}
+	port := effectivePort(u)
+	for _, route := range r {
+		base, err := url.Parse(route.BaseURL)
+		if err != nil {
+			continue
+		}
+		if strings.ToLower(strings.TrimSuffix(base.Hostname(), ".")) == host && effectivePort(base) == port {
+			return true
+		}
+	}
+	return false
+}
+
 // ConnectCallAdapter makes a Connect unary call with the JSON codec to a
-// service on an operator-configured route. Requests go through the frame
-// HTTP client, so they carry the service's workload token. Only configured
-// base URLs are ever called, which is why the private-network block that
-// guards user-supplied URLs does not apply.
+// service on an operator-configured route or a trusted in-cluster endpoint.
+// The client carries trustage's service token only to those hosts (see
+// ConnectRoutes.AllowsServiceToken), on every redirect hop.
 type ConnectCallAdapter struct {
 	client *http.Client
 	routes ConnectRoutes

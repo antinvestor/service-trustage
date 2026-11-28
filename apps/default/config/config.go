@@ -56,11 +56,17 @@ type Config struct {
 	// with no route fails without retry. Only these bases are ever called.
 	ConnectRoutes string `env:"TRUSTAGE_CONNECT_ROUTES"`
 
+	// Exact hosts ("host" or "host:port", comma-separated) that workflow
+	// steps may send trustage's service token to with auth: {mode: service}.
+	// Separate from TRUSTAGE_URL_TRUSTED_HOST_SUFFIXES, which only exempts
+	// hosts from the private-address check. Empty refuses mode service.
+	ServiceAuthHosts string `env:"TRUSTAGE_SERVICE_AUTH_HOSTS"`
+
 	// Compatibility for one release. http.request and webhook.call steps no
 	// longer carry trustage's service token unless they declare
-	// auth: {mode: service}. When true, a step with no auth input that
-	// targets a trusted host (TRUSTAGE_URL_TRUSTED_HOST_SUFFIXES) and sets no
-	// Authorization header still gets the token. Untrusted hosts never do.
+	// auth: {mode: service}. When true, a step with no auth input whose host
+	// is in TRUSTAGE_SERVICE_AUTH_HOSTS and that sets no Authorization
+	// header still gets the token. No other host does.
 	// Temporary: removed in the release after the one that introduced it.
 	ImplicitServiceAuthTrustedHosts bool `env:"TRUSTAGE_IMPLICIT_SERVICE_AUTH_TRUSTED_HOSTS" envDefault:"false"`
 

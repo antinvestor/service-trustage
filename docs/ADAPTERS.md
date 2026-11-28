@@ -224,6 +224,9 @@ Only `http` and `https` are allowed. All other schemes (file, ftp, gopher, etc.)
 ### DNS Resolution Behavior
 If DNS resolution fails, the request is **rejected** (fail closed). The dialer resolves the host again, checks every address and connects only to an address it checked, and every redirect hop is validated the same way.
 
+### Trusted host suffixes
+Hosts under `TRUSTAGE_URL_TRUSTED_HOST_SUFFIXES` (default `.svc`, `.svc.cluster.local`) may resolve to private addresses, because in-cluster Service DNS does. Only real DNS names qualify. An IP literal never does, including an IPv6 literal with a zone such as `[::1%25.svc]`. A name whose labels before the suffix spell an IP (`127.0.0.1.svc`) does not qualify either. Case and one trailing dot are ignored. A trusted name still may not resolve to a link-local (cloud metadata), unspecified or multicast address.
+
 ---
 
 ## Step Authentication
@@ -247,15 +250,16 @@ input:
 
 Rules for `mode: service`:
 
-- The URL host must match `TRUSTAGE_URL_TRUSTED_HOST_SUFFIXES` (default `.svc`, `.svc.cluster.local`). Otherwise the step fails with `SERVICE_AUTH_UNTRUSTED_HOST` (fatal) and no request is sent.
+- The URL host must be listed in `TRUSTAGE_SERVICE_AUTH_HOSTS`, a comma-separated list of exact DNS names (`billing.platform.svc`, any port) or `host:port` entries (`ledger.platform.svc:8443`). No wildcards and no IP literals. The list is separate from `TRUSTAGE_URL_TRUSTED_HOST_SUFFIXES`, which only exempts hosts from the private-address check: being in-cluster is not enough to receive trustage's identity. An empty list refuses every `mode: service` step. A host off the list fails with `SERVICE_AUTH_HOST_NOT_ALLOWED` (fatal) and no request is sent.
 - It cannot be combined with `auth_header` or `headers.Authorization` (`INVALID_AUTH`).
-- A redirect to a host outside the trusted set is refused. The token is also attached per hop only to trusted hosts, so it never follows a redirect off the set.
-- The token is fetched from the identity provider with the platform client, not through the egress guard (the provider resolves to private in-cluster addresses).
+- A redirect to a host off the list is refused. The token is also attached per hop only to listed hosts, so it never follows a redirect elsewhere.
+- The token is fetched from the identity provider with the platform client (10 s timeout), not through the egress guard, which blocks the provider's private in-cluster address. A step stops waiting for the token when its own timeout ends.
 - If trustage has no OAuth2 client configured the step fails with `SERVICE_AUTH_UNAVAILABLE`.
+- Each use is logged at info level ("workflow step sends trustage service token") with the host, workflow, tenant, instance and execution.
 
 Other values of `auth.mode`, or an `auth` that is not an object, fail with `INVALID_AUTH_MODE`.
 
-`connect.call` is unchanged: it always uses trustage's service identity, because it only reaches operator-configured routes and trusted hosts. The `api_key` adapters (`notification.*`, `payment.*`, `approval.request`) send only their configured key.
+`connect.call` always uses trustage's service identity, but only towards trusted in-cluster hosts and the hosts of `TRUSTAGE_CONNECT_ROUTES`. The token is attached per hop, and a redirect to any other host is refused. The `api_key` adapters (`notification.*`, `payment.*`, `approval.request`) send only their configured key.
 
 ### Compatibility flag (one release)
 
@@ -265,7 +269,7 @@ Before this change every step carried trustage's token, so workflows calling tru
 TRUSTAGE_IMPLICIT_SERVICE_AUTH_TRUSTED_HOSTS=true
 ```
 
-With the flag, a step with **no** `auth` input that targets a trusted host and sets no `Authorization` header gets the token as if it declared `mode: service`. Untrusted hosts never get it, and an explicit `mode: none` is respected. The flag defaults to `false` and will be removed in the following release.
+With the flag, a step with **no** `auth` input whose host is in `TRUSTAGE_SERVICE_AUTH_HOSTS` and that sets no `Authorization` header gets the token as if it declared `mode: service`. No other host gets it, and an explicit `mode: none` is respected. List the hosts the old workflows call in `TRUSTAGE_SERVICE_AUTH_HOSTS` together with the flag. The flag defaults to `false` and will be removed in the following release.
 
 ---
 
@@ -343,7 +347,7 @@ Empty object — no configuration needed.
 | Code | Class | Cause |
 |------|-------|-------|
 | `SSRF_BLOCKED` | fatal | URL targets internal network |
-| `SERVICE_AUTH_UNTRUSTED_HOST` | fatal | `auth.mode: service` on a host outside the trusted suffixes |
+| `SERVICE_AUTH_HOST_NOT_ALLOWED` | fatal | `auth.mode: service` on a host not in `TRUSTAGE_SERVICE_AUTH_HOSTS` |
 | `INVALID_AUTH` | fatal | `auth.mode: service` combined with a step `Authorization` header |
 | `INVALID_AUTH_MODE` | fatal | Unknown `auth.mode`, or `auth` is not an object |
 | `SERVICE_AUTH_UNAVAILABLE` | fatal | `auth.mode: service` but trustage has no OAuth2 client configured |

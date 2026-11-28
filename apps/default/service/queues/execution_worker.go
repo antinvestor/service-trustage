@@ -159,6 +159,7 @@ func (w *ExecutionWorker) executeCallStep(
 			"execution_id": cmd.ExecutionID,
 			"instance_id":  cmd.InstanceID,
 			"tenant_id":    tenantIDFromContext(ctx),
+			"workflow":     cmd.Workflow,
 			"state":        cmd.State,
 		},
 		IdempotencyKey: idempotencyKey,

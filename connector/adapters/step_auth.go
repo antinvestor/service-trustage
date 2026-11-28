@@ -16,13 +16,12 @@ package adapters
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
 
-	"golang.org/x/oauth2"
+	"github.com/pitabwire/util"
 
 	"github.com/antinvestor/service-trustage/connector"
 )
@@ -33,7 +32,7 @@ const (
 	// (auth_header, headers, api_key). It is the default.
 	StepAuthModeNone = "none"
 	// StepAuthModeService attaches trustage's own service token. Allowed only
-	// for hosts matching TRUSTAGE_URL_TRUSTED_HOST_SUFFIXES.
+	// for hosts listed in TRUSTAGE_SERVICE_AUTH_HOSTS.
 	StepAuthModeService = "service"
 )
 
@@ -51,23 +50,30 @@ type StepAuthOption func(*stepAuth)
 
 // WithServiceAuthClient sets the client used for steps with auth mode
 // "service". Build it with NewServiceAuthTransport and
-// ServiceAuthCheckRedirect. Without it those steps fail.
+// ServiceAuthRedirectPolicy over the same hosts. Without it those steps fail.
 func WithServiceAuthClient(client *http.Client) StepAuthOption {
 	return func(s *stepAuth) { s.serviceClient = client }
 }
 
+// WithServiceAuthHosts sets the hosts that may receive the service token
+// (TRUSTAGE_SERVICE_AUTH_HOSTS). Without it auth mode "service" is refused.
+func WithServiceAuthHosts(hosts ServiceAuthHosts) StepAuthOption {
+	return func(s *stepAuth) { s.hosts = hosts }
+}
+
 // WithImplicitServiceAuthForTrustedHosts keeps the old implicit behaviour for
-// one release, for trusted hosts only: a step without an `auth` input that targets a trusted host
-// and sets no Authorization header gets the service token as if it had
-// declared auth mode "service". Untrusted hosts never get the token.
+// one release: a step without an `auth` input whose host is in
+// TRUSTAGE_SERVICE_AUTH_HOSTS and that sets no Authorization header gets the
+// service token as if it had declared auth mode "service".
 func WithImplicitServiceAuthForTrustedHosts(enabled bool) StepAuthOption {
-	return func(s *stepAuth) { s.implicitTrusted = enabled }
+	return func(s *stepAuth) { s.implicit = enabled }
 }
 
 type stepAuth struct {
-	serviceClient   *http.Client
-	implicitTrusted bool
-	guard           *egressGuard
+	serviceClient *http.Client
+	hosts         ServiceAuthHosts
+	implicit      bool
+	guard         *egressGuard
 }
 
 // withEgressGuard replaces the guard used for URL validation (tests only).
@@ -92,20 +98,22 @@ func (s stepAuth) validateURL(ctx context.Context, rawURL string) error {
 // no platform credentials. hasExplicitAuth reports whether the step set its
 // own Authorization header.
 func (s stepAuth) clientFor(
-	input map[string]any,
+	ctx context.Context,
+	req *connector.ExecuteRequest,
 	target *url.URL,
 	hasExplicitAuth bool,
 	defaultClient *http.Client,
 ) (*http.Client, *connector.ExecutionError) {
-	mode, declared, modeErr := stepAuthMode(input)
+	mode, declared, modeErr := stepAuthMode(req.Input)
 	if modeErr != nil {
 		return nil, modeErr
 	}
 
-	trusted := isTrustedURLHost(target)
+	allowed := s.hosts.Allows(target)
 
 	if !declared {
-		if s.implicitTrusted && trusted && !hasExplicitAuth && s.serviceClient != nil {
+		if s.implicit && allowed && !hasExplicitAuth && s.serviceClient != nil {
+			logServiceAuthUse(ctx, req, target, true)
 			return s.serviceClient, nil
 		}
 		return defaultClient, nil
@@ -116,13 +124,13 @@ func (s stepAuth) clientFor(
 	}
 
 	switch {
-	case !trusted:
+	case !allowed:
 		return nil, &connector.ExecutionError{
 			Class: connector.ErrorFatal,
-			Code:  "SERVICE_AUTH_UNTRUSTED_HOST",
+			Code:  "SERVICE_AUTH_HOST_NOT_ALLOWED",
 			Message: fmt.Sprintf(
-				"auth mode %q is only allowed for hosts matching %s; %q does not match",
-				StepAuthModeService, trustedURLHostSuffixesEnv, target.Hostname(),
+				"auth mode %q is only allowed for hosts listed in %s; %q is not",
+				StepAuthModeService, ServiceAuthHostsEnv, target.Host,
 			),
 		}
 	case hasExplicitAuth:
@@ -139,7 +147,20 @@ func (s stepAuth) clientFor(
 		}
 	}
 
+	logServiceAuthUse(ctx, req, target, false)
 	return s.serviceClient, nil
+}
+
+// logServiceAuthUse records every step that sends trustage's identity.
+func logServiceAuthUse(ctx context.Context, req *connector.ExecuteRequest, target *url.URL, implicit bool) {
+	util.Log(ctx).Info("workflow step sends trustage service token",
+		"host", target.Host,
+		"implicit", implicit,
+		"workflow", req.Metadata["workflow"],
+		"tenant_id", req.Metadata["tenant_id"],
+		"instance_id", req.Metadata["instance_id"],
+		"execution_id", req.Metadata["execution_id"],
+	)
 }
 
 // stepAuthMode reads `auth.mode`. declared is false when the step has no
@@ -178,69 +199,6 @@ func isTrustedURLHost(u *url.URL) bool {
 	return isTrustedHostname(u.Hostname())
 }
 
-// NewServiceAuthTransport returns a transport that adds the bearer token from
-// source to requests whose host matches the trusted suffixes, and sends every
-// other request without it. The check runs on each round trip, so a redirect
-// hop to an untrusted host never carries the token even if the redirect
-// policy lets it through.
-//
-// source must not fetch tokens through base: base is the egress-guarded
-// transport, which blocks the in-cluster identity provider.
-func NewServiceAuthTransport(base http.RoundTripper, source oauth2.TokenSource) http.RoundTripper {
-	return &serviceAuthTransport{base: base, source: oauth2.ReuseTokenSource(nil, source)}
-}
-
-type serviceAuthTransport struct {
-	base   http.RoundTripper
-	source oauth2.TokenSource
-}
-
-func (t *serviceAuthTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	if !isTrustedURLHost(req.URL) {
-		if req.Header.Get("Authorization") == "" {
-			return t.base.RoundTrip(req)
-		}
-		clone := req.Clone(req.Context())
-		clone.Header.Del("Authorization")
-		return t.base.RoundTrip(clone)
-	}
-
-	token, err := t.source.Token()
-	if err != nil {
-		if req.Body != nil {
-			_ = req.Body.Close()
-		}
-		return nil, fmt.Errorf("fetch trustage service token: %w", err)
-	}
-
-	clone := req.Clone(req.Context())
-	token.SetAuthHeader(clone)
-	return t.base.RoundTrip(clone)
-}
-
-// CloseIdleConnections lets http.Client.CloseIdleConnections reach base.
-func (t *serviceAuthTransport) CloseIdleConnections() {
-	if c, ok := t.base.(interface{ CloseIdleConnections() }); ok {
-		c.CloseIdleConnections()
-	}
-}
-
-// ServiceAuthCheckRedirect is the redirect policy for the service-token
-// client: each hop passes the egress checks and must stay on a trusted host.
-func ServiceAuthCheckRedirect(req *http.Request, via []*http.Request) error {
-	return defaultEgressGuard.serviceAuthCheckRedirect(req, via)
-}
-
-var errServiceAuthRedirect = errors.New("redirect leaves the trusted hosts")
-
-func (g *egressGuard) serviceAuthCheckRedirect(req *http.Request, via []*http.Request) error {
-	if !isTrustedURLHost(req.URL) {
-		return fmt.Errorf("service-authenticated request to %s refused: %w",
-			req.URL.Redacted(), errServiceAuthRedirect)
-	}
-	return g.checkRedirect(req, via)
-}
-
 // inputHasAuthorization reports whether the step sets its own Authorization
 // header, through auth_header or headers.
 func inputHasAuthorization(input map[string]any) bool {
@@ -258,7 +216,8 @@ func inputHasAuthorization(input map[string]any) bool {
 
 // resolveStepClient parses the step URL and picks its client.
 func (s stepAuth) resolveStepClient(
-	input map[string]any,
+	ctx context.Context,
+	req *connector.ExecuteRequest,
 	rawURL string,
 	defaultClient *http.Client,
 ) (*http.Client, *connector.ExecutionError) {
@@ -270,5 +229,5 @@ func (s stepAuth) resolveStepClient(
 			Message: fmt.Sprintf("invalid URL: %v", err),
 		}
 	}
-	return s.clientFor(input, target, inputHasAuthorization(input), defaultClient)
+	return s.clientFor(ctx, req, target, inputHasAuthorization(req.Input), defaultClient)
 }

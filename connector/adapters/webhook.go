@@ -98,7 +98,7 @@ func (a *WebhookAdapter) Execute( //nolint:funlen // request building is inheren
 		method = http.MethodPost
 	}
 
-	client, authErr := a.auth.resolveStepClient(req.Input, url, a.client)
+	client, authErr := a.auth.resolveStepClient(ctx, req, url, a.client)
 	if authErr != nil {
 		return nil, authErr
 	}
