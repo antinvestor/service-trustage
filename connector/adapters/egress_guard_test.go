@@ -340,3 +340,95 @@ func TestEgressTransport_DoesNotUseEnvironmentProxy(t *testing.T) {
 	require.Nil(t, EgressTransport().Proxy,
 		"a proxy would hide the real destination from the dial-time check")
 }
+
+// Hosts that end in a trusted suffix but are not DNS names: an IPv6 literal
+// with a zone ("%25" in the URL) whose zone ends in ".svc", or a name whose
+// labels before the suffix spell an IP address. None may get the trusted
+// exemption.
+func trustedSuffixSpoofURLs(port string) []string {
+	return []string{
+		"http://[::ffff:127.0.0.1%25.svc]:" + port + "/",
+		"http://[::ffff:169.254.169.254%25.svc]:" + port + "/latest/meta-data",
+		"http://[::1%25.svc]:" + port + "/",
+		"http://[::1%25.svc.cluster.local]:" + port + "/",
+		"http://[::ffff:127.0.0.1%25.SVC.]:" + port + "/",
+		"http://127.0.0.1.svc:" + port + "/",
+		"http://169.254.169.254.svc.cluster.local:" + port + "/",
+		"http://127.0.0.1.svc.:" + port + "/",
+	}
+}
+
+func TestEgressGuard_TrustedSuffixSpoofsAreNotTrusted(t *testing.T) {
+	t.Parallel()
+
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits.Add(1)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	// The system resolver answers IP literals (with their zone) itself, as
+	// in production.
+	g := newEgressGuard(net.DefaultResolver, isPrivateIP)
+
+	for _, raw := range trustedSuffixSpoofURLs(serverPort(t, srv)) {
+		t.Run(raw, func(t *testing.T) {
+			u, err := url.Parse(raw)
+			require.NoError(t, err)
+			require.False(t, isTrustedURLHost(u), "isTrustedURLHost")
+			require.Error(t, g.validate(context.Background(), raw), "validate")
+
+			req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, raw, nil)
+			require.NoError(t, err)
+			resp, err := guardedClient(g).Do(req)
+			if resp != nil {
+				_ = resp.Body.Close()
+			}
+			require.Error(t, err, "dial must be blocked")
+		})
+	}
+	require.Zero(t, hits.Load(), "no spoofed host may reach the loopback server")
+}
+
+func TestIsTrustedHostname_TrailingDotAndCase(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		host string
+		want bool
+	}{
+		{"api.platform.svc", true},
+		{"api.platform.svc.", true},
+		{"API.Platform.SVC", true},
+		{"api.platform.svc.cluster.local.", true},
+		{"svc", true},
+		{"api.platform.svc..", false},
+		{"example.svc.example.com", false},
+		{"::1%.svc", false},
+		{"10.0.0.1.svc", false},
+		{"fd00--1.svc", true}, // a DNS label, not an address
+		{"", false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.host, func(t *testing.T) {
+			t.Parallel()
+			require.Equal(t, tc.want, isTrustedHostname(tc.host))
+		})
+	}
+}
+
+func TestEgressGuard_TrustedNameNeverDialsMetadataOrLinkLocal(t *testing.T) {
+	t.Parallel()
+
+	for _, ip := range []string{"169.254.169.254", "fe80::1", "0.0.0.0", "::", "224.0.0.1"} {
+		t.Run(ip, func(t *testing.T) {
+			t.Parallel()
+			g := newEgressGuard(newFakeResolver(map[string][][]string{
+				"evil.platform.svc": {{ip}},
+			}), isPrivateIP)
+			_, err := g.dialContext(context.Background(), "tcp", net.JoinHostPort("evil.platform.svc", "80"))
+			require.ErrorContains(t, err, "egress dial blocked")
+		})
+	}
+}

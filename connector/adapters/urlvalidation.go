@@ -18,6 +18,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"net/netip"
 	"os"
 	"strings"
 )
@@ -54,21 +55,6 @@ var defaultTrustedHostSuffixes = []string{".svc", ".svc.cluster.local"}
 // the connect-time address are held to the same policy.
 func validateExternalURL(ctx context.Context, rawURL string) error {
 	return defaultEgressGuard.validate(ctx, rawURL)
-}
-
-// isTrustedHostSuffix reports whether the lowercased hostname matches one
-// of the configured trusted suffixes. Suffix matching is exact on the
-// dotted boundary so "example.svc.example.com" doesn't match ".svc".
-func isTrustedHostSuffix(lowerHost string) bool {
-	for _, suffix := range trustedHostSuffixes() {
-		if lowerHost == strings.TrimPrefix(suffix, ".") {
-			return true
-		}
-		if strings.HasSuffix(lowerHost, suffix) {
-			return true
-		}
-	}
-	return false
 }
 
 // trustedHostSuffixes returns the active suffix list, sourcing from env
@@ -140,4 +126,37 @@ func mustParseCIDR(s string) *net.IPNet {
 	}
 
 	return network
+}
+
+// isTrustedHostname reports whether hostname, as url.URL.Hostname returns
+// it, is a DNS name under a trusted suffix. One trailing dot (a fully
+// qualified name) and case are ignored.
+//
+// Only real DNS names qualify. An IP literal never does, including an IPv6
+// literal with a zone: "[::1%25.svc]" has Hostname "::1%.svc", which ends in
+// ".svc" but dials ::1. Neither does a name whose labels before the suffix
+// spell an IP address ("127.0.0.1.svc"), which only a hostile resolver
+// answers.
+func isTrustedHostname(hostname string) bool {
+	host := strings.ToLower(strings.TrimSuffix(hostname, "."))
+	if host == "" || strings.ContainsAny(host, "%:[]") || strings.HasSuffix(host, ".") {
+		return false
+	}
+	if _, err := netip.ParseAddr(host); err == nil {
+		return false
+	}
+
+	for _, suffix := range trustedHostSuffixes() {
+		bare := strings.TrimPrefix(suffix, ".")
+		if host == bare {
+			return true
+		}
+		if rest, ok := strings.CutSuffix(host, suffix); ok && rest != "" {
+			if _, err := netip.ParseAddr(rest); err == nil {
+				return false
+			}
+			return true
+		}
+	}
+	return false
 }

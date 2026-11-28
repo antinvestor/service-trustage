@@ -77,18 +77,21 @@ func newStepAuthFixture(t *testing.T, implicit bool) *stepAuthFixture {
 		_, _ = w.Write([]byte(`{"echo":true}`))
 	}))
 	t.Cleanup(echo.Close)
-	f.echoURL = echo.URL + "/echo"
+	echoURL, err := url.Parse(echo.URL)
+	require.NoError(t, err)
+	f.echoURL = "http://localhost:" + echoURL.Port() + "/echo"
 
-	// 127.0.0.1 (the echo target) is trusted; "localhost" (the identity
-	// provider) is not, so the egress guard would refuse to dial it.
-	t.Setenv("TRUSTAGE_URL_TRUSTED_HOST_SUFFIXES", "127.0.0.1")
+	// The echo target is reached by the trusted name "localhost". The
+	// identity provider is the private literal 127.0.0.1, which the egress
+	// guard refuses to dial.
+	t.Setenv("TRUSTAGE_URL_TRUSTED_HOST_SUFFIXES", "localhost")
 
 	cfg := &appconfig.Config{}
-	cfg.Oauth2ServiceURI = "http://localhost:" + idpURL.Port()
+	cfg.Oauth2ServiceURI = "http://127.0.0.1:" + idpURL.Port()
 	cfg.Oauth2ServiceClientID = "service-trustage"
 	cfg.Oauth2ServiceClientSecret = "secret"
 	cfg.Oauth2TokenEndpointAuthMethod = "client_secret_post"
-	cfg.SetOIDCValue("token_endpoint", "http://localhost:"+idpURL.Port()+"/oauth2/token")
+	cfg.SetOIDCValue("token_endpoint", "http://127.0.0.1:"+idpURL.Port()+"/oauth2/token")
 	cfg.ImplicitServiceAuthTrustedHosts = implicit
 
 	ctx := config.ToContext(context.Background(), cfg)

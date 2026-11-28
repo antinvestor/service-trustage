@@ -227,7 +227,7 @@ func connectEndpoint(raw string) (string, error) {
 		return "", fmt.Errorf("endpoint %q must be a base URL with at most a plain path prefix", raw)
 	}
 
-	if !isTrustedHostSuffix(strings.ToLower(parsed.Hostname())) {
+	if !isTrustedHostname(parsed.Hostname()) {
 		return "", fmt.Errorf("endpoint %q is not a host trustage trusts", raw)
 	}
 

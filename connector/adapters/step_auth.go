@@ -175,8 +175,7 @@ func isTrustedURLHost(u *url.URL) bool {
 	if u == nil {
 		return false
 	}
-	host := strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
-	return host != "" && isTrustedHostSuffix(host)
+	return isTrustedHostname(u.Hostname())
 }
 
 // NewServiceAuthTransport returns a transport that adds the bearer token from
