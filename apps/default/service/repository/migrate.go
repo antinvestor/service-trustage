@@ -24,6 +24,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/antinvestor/service-trustage/apps/default/service/models"
+	"github.com/antinvestor/service-trustage/pkg/pgindex"
 )
 
 // Migrate runs GORM AutoMigrate for all models and creates partial indexes.
@@ -92,58 +93,25 @@ func Migrate(ctx context.Context, manager datastore.Manager) error {
 	return nil
 }
 
-const (
-	eventLogIdempotencyIndex       = "idx_el_idempotency_key"
-	legacyEventLogIdempotencyIndex = "idx_el_idempotency_tenant"
-)
-
 // migrateEventLogIdempotencyKey moves event_log off the v0.6 idempotency
 // index. That index skipped only NULL keys, but a missing key was stored as
 // the empty string, so the second keyless event in a partition hit a unique
 // violation. Missing keys are now stored as NULL, and the replacement index
-// skips both NULL and empty keys, so rows older pods write with an empty key stay
-// valid and are left in place.
-//
-// The new index is built CONCURRENTLY before the old one is dropped, so
-// event_log keeps accepting writes and keyed events stay deduplicated
-// throughout. CONCURRENTLY cannot run in a transaction; each statement runs
-// on its own. A failed concurrent build leaves an INVALID index, which is
-// dropped and rebuilt on the next run.
+// skips both NULL and empty keys, so rows older pods write with an empty key
+// stay valid and are left in place. See pgindex.Swap for how the swap stays
+// online and safe to run concurrently.
+// eventLogIdempotencyLockKey is the advisory lock key for the index swap ("trustel1" in ASCII).
+const eventLogIdempotencyLockKey int64 = 0x7472757374656c31
+
 func migrateEventLogIdempotencyKey(db *gorm.DB) error {
-	var state struct {
-		Total   int64
-		Invalid int64
-	}
-	if err := db.Raw(
-		`SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE NOT i.indisvalid) AS invalid
-		   FROM pg_index i
-		   JOIN pg_class c ON c.oid = i.indexrelid
-		  WHERE c.relname = ? AND c.relnamespace = current_schema()::regnamespace`,
-		eventLogIdempotencyIndex,
-	).Scan(&state).Error; err != nil {
-		return fmt.Errorf("inspect %s: %w", eventLogIdempotencyIndex, err)
-	}
-
-	// Unqualified names for the same reason as idx_sd_due above.
-	if state.Invalid > 0 {
-		if err := db.Exec("DROP INDEX CONCURRENTLY IF EXISTS " + eventLogIdempotencyIndex).Error; err != nil {
-			return fmt.Errorf("drop invalid %s: %w", eventLogIdempotencyIndex, err)
-		}
-	}
-
-	if err := db.Exec(
-		"CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS " + eventLogIdempotencyIndex +
+	return pgindex.Swap{
+		LockKey: eventLogIdempotencyLockKey,
+		New:     "idx_el_idempotency_key",
+		Create: "CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS idx_el_idempotency_key" +
 			" ON event_log (tenant_id, partition_id, idempotency_key)" +
 			" WHERE idempotency_key IS NOT NULL AND idempotency_key <> '' AND deleted_at IS NULL",
-	).Error; err != nil {
-		return fmt.Errorf("create %s: %w", eventLogIdempotencyIndex, err)
-	}
-
-	if err := db.Exec("DROP INDEX CONCURRENTLY IF EXISTS " + legacyEventLogIdempotencyIndex).Error; err != nil {
-		return fmt.Errorf("drop v0.6 %s: %w", legacyEventLogIdempotencyIndex, err)
-	}
-
-	return nil
+		Old: "idx_el_idempotency_tenant",
+	}.Run(db)
 }
 
 type migrationIndex struct {

@@ -16,10 +16,12 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/pitabwire/frame/v3/datastore"
 	"github.com/pitabwire/frame/v3/datastore/pool"
+	"github.com/pitabwire/frame/v3/security"
 
 	"github.com/antinvestor/service-trustage/apps/formstore/service/models"
 )
@@ -64,13 +66,22 @@ func (r *formSubmissionRepository) FindByIdempotencyKey(
 	ctx context.Context,
 	key string,
 ) (*models.FormSubmission, error) {
-	db := r.BaseRepository.Pool().DB(ctx, true)
+	claims := security.ClaimsFromContext(ctx)
+	if claims == nil || claims.GetTenantID() == "" {
+		return nil, errors.New("find submission by idempotency key: no tenant in context")
+	}
+
+	// Primary, not replica: this lookup also follows a unique-key violation,
+	// and a lagging replica would not have the conflicting row yet.
+	db := r.BaseRepository.Pool().DB(ctx, false)
 
 	var sub models.FormSubmission
 
+	// Scoped like idx_fs_idempotency_partition. Frame's pool does not filter
+	// rows by tenant here (no RLS policies are installed on this table).
 	result := db.Where(
-		"idempotency_key = ? AND deleted_at IS NULL",
-		key,
+		"tenant_id = ? AND partition_id = ? AND idempotency_key = ? AND deleted_at IS NULL",
+		claims.GetTenantID(), claims.GetPartitionID(), key,
 	).First(&sub)
 
 	if result.Error != nil {

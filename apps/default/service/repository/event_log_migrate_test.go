@@ -17,6 +17,7 @@ package repository
 
 import (
 	"context"
+	"sync"
 	"testing"
 
 	"github.com/pitabwire/frame/v3/datastore"
@@ -227,4 +228,36 @@ func (s *EventLogMigrateSuite) TestMigrate_RebuildsInvalidIdempotencyIndex() {
 		`SELECT indisvalid FROM pg_index WHERE indexrelid = 'idx_el_idempotency_key'::regclass`,
 	).Scan(&valid).Error)
 	s.True(valid, "Migrate must rebuild an invalid idempotency index")
+}
+
+// Two setup Jobs may overlap during a rollout; concurrent runs of the index
+// swap must all succeed and leave one valid index.
+func (s *EventLogMigrateSuite) TestMigrate_IdempotencyIndexSwapIsSafeConcurrently() {
+	for round := range 3 {
+		s.seedLegacySchema()
+		db := s.dbPool.DB(context.Background(), false)
+
+		const runs = 4
+		errs := make(chan error, runs)
+		var wg sync.WaitGroup
+		for range runs {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				errs <- migrateEventLogIdempotencyKey(db)
+			}()
+		}
+		wg.Wait()
+		close(errs)
+		for err := range errs {
+			s.Require().NoError(err, "round %d", round)
+		}
+
+		var valid bool
+		s.Require().NoError(db.Raw(
+			`SELECT indisvalid FROM pg_index WHERE indexrelid = 'idx_el_idempotency_key'::regclass`,
+		).Scan(&valid).Error)
+		s.True(valid)
+		s.Empty(s.indexDef("idx_el_idempotency_tenant"))
+	}
 }

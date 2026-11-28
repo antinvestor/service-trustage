@@ -83,7 +83,9 @@ func (r *eventLogRepository) FindByIdempotencyKey(
 		return nil, errors.New("find by idempotency key: no tenant in context")
 	}
 
-	db := r.pool.DB(ctx, true)
+	// Read the primary: this lookup follows a unique-key violation on insert,
+	// and a lagging replica would not yet have the row that caused it.
+	db := r.pool.DB(ctx, false)
 
 	var event models.EventLog
 
