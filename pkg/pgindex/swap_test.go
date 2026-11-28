@@ -221,6 +221,14 @@ func (s *SwapSuite) assertSwapped(db *gorm.DB) {
 	var locks int64
 	s.Require().NoError(db.Raw("SELECT COUNT(*) FROM pg_locks WHERE locktype = 'advisory'").Scan(&locks).Error)
 	s.Zero(locks, "no advisory lock may be left behind")
+
+	var leases int64
+	s.Require().NoError(db.Raw(
+		"SELECT COUNT(*) FROM pg_tables WHERE tablename = 'pgindex_leases'").Scan(&leases).Error)
+	if leases > 0 {
+		s.Require().NoError(db.Raw("SELECT COUNT(*) FROM pgindex_leases").Scan(&leases).Error)
+		s.Zero(leases, "a finished swap must release its lease")
+	}
 }
 
 func (s *SwapSuite) TestConcurrentRuns() {
@@ -291,18 +299,17 @@ func (s *SwapSuite) TestInvalidLeftoverIsRebuiltAndOldKeptUntilValid() {
 }
 
 // A run that cannot finish in time fails with a clear error instead of
-// hanging the setup Job, and keeps the old index.
+// hanging the setup Job. Its build is cancelled on the server, the old index
+// stays, and a later run completes the swap.
 func (s *SwapSuite) TestRunIsBoundedByItsTimeout() {
 	for _, name := range s.targetSeq {
 		s.Run(name, func() {
 			direct := s.open(s.targets["direct"])
 			s.seed(direct)
 
-			// An open transaction holding a snapshot makes CREATE INDEX
-			// CONCURRENTLY wait for it.
-			holder := s.open(s.targets["direct"])
-			tx := holder.Begin()
-			s.Require().NoError(tx.Exec("SELECT count(*) FROM swap_t").Error)
+			// A REPEATABLE READ transaction keeps its snapshot open, so
+			// CREATE INDEX CONCURRENTLY must wait for it.
+			tx := s.snapshotHolder()
 			defer tx.Rollback()
 
 			sw := testSwap()
@@ -311,8 +318,12 @@ func (s *SwapSuite) TestRunIsBoundedByItsTimeout() {
 			err := sw.Run(s.open(s.targets[name]))
 			s.Require().Error(err)
 			s.Contains(err.Error(), "new_i")
-			s.Less(time.Since(start), 15*time.Second)
+			s.Less(time.Since(start), 10*time.Second)
+
+			s.Eventually(func() bool { return s.activeBuilds(direct) == 0 }, 5*time.Second, 100*time.Millisecond,
+				"the build must be cancelled on the server, not left running")
 			s.True(s.index(direct, "old_i").Exists, "the old index stays until the new one is valid")
+			s.False(s.index(direct, "new_i").Valid)
 
 			tx.Rollback()
 			ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
@@ -321,4 +332,19 @@ func (s *SwapSuite) TestRunIsBoundedByItsTimeout() {
 			s.assertSwapped(direct)
 		})
 	}
+}
+
+// snapshotHolder opens a REPEATABLE READ transaction that holds a snapshot.
+func (s *SwapSuite) snapshotHolder() *gorm.DB {
+	tx := s.open(s.targets["direct"]).Begin()
+	s.Require().NoError(tx.Exec("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ").Error)
+	s.Require().NoError(tx.Exec("SELECT count(*) FROM swap_t").Error)
+	return tx
+}
+
+// activeBuilds counts index builds running on the server.
+func (s *SwapSuite) activeBuilds(db *gorm.DB) int64 {
+	var n int64
+	s.Require().NoError(db.Raw("SELECT count(*) FROM pg_stat_progress_create_index").Scan(&n).Error)
+	return n
 }

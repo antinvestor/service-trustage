@@ -32,7 +32,11 @@ These notes cover PR #126, the fixes for the v0.6.3 regressions in workflow-step
 
 ## Migrations and rollout
 
-Both swaps run in the setup Job. They build the new index with `CREATE UNIQUE INDEX CONCURRENTLY`, wait until it is valid, and only then drop the old one. They are safe through PgBouncer transaction pooling and when setup Jobs overlap. Each is bounded by a 10-minute timeout; on timeout the Job fails with an error naming the index and the old index stays, so re-running the Job finishes the swap.
+Both swaps run in the setup Job. They build the new index with `CREATE UNIQUE INDEX CONCURRENTLY`, wait until it is valid, and only then drop the old one, so the table always has one of the two unique indexes.
+
+- **One run at a time.** Runs serialise on a row in a new bookkeeping table, `pgindex_leases` (no tenant data), taken with a single upsert. Unlike a session advisory lock, this works through PgBouncer transaction pooling. An overlapping setup Job waits for the lease and then finds the swap done. A crashed run's lease expires after its timeout plus 2 minutes.
+- **Timeout.** Each swap is bounded by 30 minutes by default. Override with `MIGRATION_INDEX_SWAP_TIMEOUT` (a Go duration, e.g. `90m`). On timeout the build is cancelled on the server, the Job fails with an error naming the index, the old index stays, and re-running the Job finishes the swap.
+- **Leftovers.** An INVALID new index left by a failed build is dropped and rebuilt only when no build of it is in progress, confirmed on two observations at least a second apart. This needs `track_activities` (on by default). If it is off, the Job fails rather than dropping anything; drop the INVALID index by hand once no build is running, then re-run.
 
 ### trustage `event_log`
 
