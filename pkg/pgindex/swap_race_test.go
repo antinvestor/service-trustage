@@ -286,3 +286,75 @@ func (s *SwapSuite) seedLease(db *gorm.DB, holder, expires string) {
 		holder,
 	).Error)
 }
+
+// Overlapping first runs on a fresh database race to create pgindex_leases.
+// Concurrent CREATE TABLE IF NOT EXISTS can fail with 42710 or 23505 on the
+// table's row type; every run must still succeed.
+func (s *SwapSuite) TestConcurrentFirstRunsCreateTheLeaseTable() {
+	const iterations = 20
+	for _, name := range s.targetSeq {
+		s.Run(name, func() {
+			direct := s.open(s.targets["direct"])
+			for it := range iterations {
+				s.resetDDLTable(direct)
+				for i, err := range s.simultaneousRuns(name, ddlSwap(), 8) {
+					s.Require().NoError(err, "iteration %d run %d", it, i)
+				}
+			}
+		})
+	}
+}
+
+func ddlSwap() pgindex.Swap {
+	return pgindex.Swap{
+		New:     "ddl_new",
+		Old:     "ddl_old",
+		Create:  "CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS ddl_new ON ddl_t (a, b)",
+		Timeout: 60 * time.Second,
+	}
+}
+
+// resetDDLTable drops the lease table and recreates a small table with the
+// old index only.
+func (s *SwapSuite) resetDDLTable(db *gorm.DB) {
+	for _, stmt := range []string{
+		"DROP TABLE IF EXISTS pgindex_leases",
+		"DROP TABLE IF EXISTS ddl_t",
+		"CREATE TABLE ddl_t (a int, b int)",
+		"INSERT INTO ddl_t SELECT g, g FROM generate_series(1, 100) g",
+		"CREATE UNIQUE INDEX ddl_old ON ddl_t (a)",
+	} {
+		s.Require().NoError(db.Exec(stmt).Error, stmt)
+	}
+}
+
+// simultaneousRuns opens n connections to the target, starts n runs of sw
+// at the same instant, and closes the connections afterwards.
+func (s *SwapSuite) simultaneousRuns(target string, sw pgindex.Swap, n int) []error {
+	dbs := make([]*gorm.DB, n)
+	for i := range dbs {
+		dbs[i] = s.open(s.targets[target])
+	}
+	defer func() {
+		for _, db := range dbs {
+			if sqlDB, err := db.DB(); err == nil {
+				_ = sqlDB.Close()
+			}
+		}
+	}()
+
+	start := make(chan struct{})
+	errs := make([]error, n)
+	var wg sync.WaitGroup
+	for i := range n {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			errs[i] = sw.Run(dbs[i])
+		}()
+	}
+	close(start)
+	wg.Wait()
+	return errs
+}

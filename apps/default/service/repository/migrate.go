@@ -106,7 +106,7 @@ func migrateEventLogIdempotencyKey(db *gorm.DB) error {
 		Create: "CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS idx_el_idempotency_key" +
 			" ON event_log (tenant_id, partition_id, idempotency_key)" +
 			" WHERE idempotency_key IS NOT NULL AND idempotency_key <> '' AND deleted_at IS NULL",
-		Timeout: pgindex.TimeoutFromEnv(),
+		Timeout: pgindex.TimeoutFromEnv(db.Statement.Context),
 		Old:     "idx_el_idempotency_tenant",
 	}.Run(db)
 }

@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/pitabwire/util"
 	"gorm.io/gorm"
 )
 
@@ -75,12 +76,23 @@ type Swap struct {
 }
 
 // TimeoutFromEnv returns the duration in TimeoutEnv, or DefaultTimeout when
-// it is unset or invalid.
-func TimeoutFromEnv() time.Duration {
-	if d, err := time.ParseDuration(os.Getenv(TimeoutEnv)); err == nil && d > 0 {
-		return d
+// it is unset. A value that does not parse or is not positive is logged and
+// DefaultTimeout is used.
+func TimeoutFromEnv(ctx context.Context) time.Duration {
+	if ctx == nil {
+		ctx = context.Background()
 	}
-	return DefaultTimeout
+	raw := os.Getenv(TimeoutEnv)
+	if raw == "" {
+		return DefaultTimeout
+	}
+	d, err := time.ParseDuration(raw)
+	if err != nil || d <= 0 {
+		util.Log(ctx).WithError(err).Warn("invalid index swap timeout; using the default",
+			"env", TimeoutEnv, "value", raw, "default", DefaultTimeout.String())
+		return DefaultTimeout
+	}
+	return d
 }
 
 // Run builds New CONCURRENTLY, waits until it is VALID, and only then drops
@@ -94,7 +106,20 @@ func TimeoutFromEnv() time.Duration {
 // the lease held waits for it, with jittered backoff, and then usually finds
 // the swap already done. A lease outlives its holder's deadline by
 // leaseMargin, so an expired lease means its holder has stopped (crashed or
-// timed out) and the lease is taken over.
+// timed out) and the lease is taken over. The exception is a holder process
+// frozen for longer than leaseMargin past its deadline, which could resume
+// alongside the new holder. Coverage still holds then: neither run drops
+// Old until it has just read New as VALID, and neither drops New unless it
+// is INVALID with no build in progress on two reads apart.
+//
+// A crashed holder blocks the next run until its lease expires, at most
+// Timeout + leaseMargin; that run then proceeds. Callers should cancel the
+// context on SIGTERM so a stopping Job releases its lease at once.
+//
+// pg_stat_progress_create_index only shows builds by the caller's own role
+// (or to members of pg_read_all_stats). All runs must therefore use the
+// same migration role, or a build by another role would look like a
+// leftover.
 //
 // Under the lease, the holder inspects New in one query (OID, validity, and
 // whether pg_stat_progress_create_index lists a build of that OID):
@@ -238,8 +263,12 @@ func (r *runner) acquire() error {
 func (r *runner) release(parent context.Context) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(parent), releaseTimeout)
 	defer cancel()
-	_ = r.db.WithContext(ctx).Exec(
+	err := r.db.WithContext(ctx).Exec(
 		"DELETE FROM pgindex_leases WHERE name = ? AND holder = ?", r.swap.New, r.holder).Error
+	if err != nil {
+		util.Log(parent).WithError(err).Warn("could not release index swap lease; it expires on its own",
+			"index", r.swap.New, "holder", r.holder, "expires_after", (r.timeout + leaseMargin).String())
+	}
 }
 
 // step moves the swap one stage forward. It reports done once New is valid
@@ -371,6 +400,7 @@ func retryable(err error) bool {
 		"40001", // serialization_failure
 		"57014", // query_canceled (server statement_timeout)
 		"42P07", // duplicate_table: races on the catalog entry
+		"42710", // duplicate_object: racing CREATE TABLE IF NOT EXISTS on its row type
 		"23505", // unique_violation on pg_class / pg_type during that race
 		"42704": // undefined_object: dropped between inspect and act
 		return true
