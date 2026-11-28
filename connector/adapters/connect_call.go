@@ -96,6 +96,13 @@ func ParseConnectRoutes(spec string) (ConnectRoutes, error) {
 			return nil, fmt.Errorf("connect route %q: base url must not carry a query or fragment", prefix)
 		}
 
+		// The service token is matched to routes by DNS name, so an IP
+		// literal route could never carry it.
+		if !validDNSName(strings.ToLower(strings.TrimSuffix(parsed.Hostname(), "."))) {
+			return nil, fmt.Errorf("connect route %q: base url host %q must be a DNS name, not an IP literal",
+				prefix, parsed.Hostname())
+		}
+
 		routes = append(routes, ConnectRoute{Prefix: prefix, BaseURL: strings.TrimRight(base, "/")})
 	}
 
@@ -117,19 +124,102 @@ func (r ConnectRoutes) Resolve(service string) (string, bool) {
 	return "", false
 }
 
-// ConnectCallAdapter makes a Connect unary call with the JSON codec to a
-// service on an operator-configured route. Requests go through the frame
-// HTTP client, so they carry the service's workload token. Only configured
-// base URLs are ever called, which is why the private-network block that
-// guards user-supplied URLs does not apply.
-type ConnectCallAdapter struct {
-	client *http.Client
-	routes ConnectRoutes
+// ConnectServiceTokenAllow returns the URLs a connect.call request may
+// carry trustage's service token to:
+//
+//   - a call under an operator route: same scheme, host and port as the
+//     route's base URL, and a path under <base path>/<route prefix>, so the
+//     token is bound to the services the route was configured for;
+//   - any URL on an exact TRUSTAGE_SERVICE_AUTH_HOSTS entry.
+//
+// A workflow-supplied endpoint on any other host, even a trusted in-cluster
+// one, gets no token.
+func ConnectServiceTokenAllow(routes ConnectRoutes, hosts ServiceAuthHosts) HostAllowFunc {
+	type routeScope struct {
+		scheme, host, port, pathPrefix string
+	}
+	scopes := make([]routeScope, 0, len(routes))
+	for _, route := range routes {
+		base, err := url.Parse(route.BaseURL)
+		if err != nil {
+			continue
+		}
+		h, p, ok := urlHostPort(base)
+		if !ok {
+			continue
+		}
+		scopes = append(scopes, routeScope{
+			scheme:     strings.ToLower(base.Scheme),
+			host:       h,
+			port:       p,
+			pathPrefix: strings.TrimSuffix(base.Path, "/") + "/" + route.Prefix,
+		})
+	}
+
+	return func(u *url.URL) bool {
+		if hosts.Allows(u) {
+			return true
+		}
+		h, p, ok := urlHostPort(u)
+		if !ok || path.Clean(u.Path) != u.Path {
+			return false
+		}
+		for _, sc := range scopes {
+			if sc.scheme == strings.ToLower(u.Scheme) && sc.host == h && sc.port == p &&
+				strings.HasPrefix(u.Path, sc.pathPrefix) {
+				return true
+			}
+		}
+		return false
+	}
 }
 
-// NewConnectCallAdapter creates a ConnectCallAdapter.
-func NewConnectCallAdapter(client *http.Client, routes ConnectRoutes) *ConnectCallAdapter {
-	return &ConnectCallAdapter{client: client, routes: routes}
+// errConnectRedirect marks a connect.call that answered with a redirect.
+var errConnectRedirect = errors.New("connect.call does not follow redirects")
+
+// refuseRedirect is the connect.call redirect policy. Connect RPCs never
+// redirect, and following one could turn a tokenless call to a workflow
+// endpoint into an authenticated call on a route host.
+func refuseRedirect(req *http.Request, _ []*http.Request) error {
+	return fmt.Errorf("redirect to %s: %w", req.URL.Redacted(), errConnectRedirect)
+}
+
+// ConnectCallAdapter makes a Connect unary call with the JSON codec to a
+// service on an operator-configured route or a trusted in-cluster endpoint.
+// The client carries trustage's service token only to route hosts and
+// TRUSTAGE_SERVICE_AUTH_HOSTS (see ConnectServiceTokenAllow), on every hop.
+// Operator routes and workflow-supplied endpoints use separate clients so
+// endpoints can go through the egress guard.
+type ConnectCallAdapter struct {
+	client         *http.Client
+	endpointClient *http.Client
+	routes         ConnectRoutes
+}
+
+// ConnectCallOption configures a ConnectCallAdapter.
+type ConnectCallOption func(*ConnectCallAdapter)
+
+// WithConnectEndpointClient sets the client for workflow-supplied endpoints.
+// Without it they use the route client.
+func WithConnectEndpointClient(client *http.Client) ConnectCallOption {
+	return func(a *ConnectCallAdapter) { a.endpointClient = client }
+}
+
+// NewConnectCallAdapter creates a ConnectCallAdapter. client serves operator
+// routes, and workflow endpoints too unless WithConnectEndpointClient is set.
+func NewConnectCallAdapter(
+	client *http.Client,
+	routes ConnectRoutes,
+	opts ...ConnectCallOption,
+) *ConnectCallAdapter {
+	a := &ConnectCallAdapter{client: client, routes: routes}
+	for _, opt := range opts {
+		opt(a)
+	}
+	if a.endpointClient == nil {
+		a.endpointClient = client
+	}
+	return a
 }
 
 func (a *ConnectCallAdapter) Type() string        { return connectCallType }
@@ -227,7 +317,7 @@ func connectEndpoint(raw string) (string, error) {
 		return "", fmt.Errorf("endpoint %q must be a base URL with at most a plain path prefix", raw)
 	}
 
-	if !isTrustedHostSuffix(strings.ToLower(parsed.Hostname())) {
+	if !isTrustedHostname(parsed.Hostname()) {
 		return "", fmt.Errorf("endpoint %q is not a host trustage trusts", raw)
 	}
 
@@ -245,9 +335,11 @@ func (a *ConnectCallAdapter) Execute(
 	service, rpc, request := call.service, call.rpc, call.request
 
 	// An operator route wins; otherwise the workflow names its service.
+	client := a.client
 	base, ok := a.routes.Resolve(service)
 	if !ok {
 		base, ok = call.endpoint, call.endpoint != ""
+		client = a.endpointClient
 	}
 	if !ok {
 		return nil, &connector.ExecutionError{
@@ -283,7 +375,17 @@ func (a *ConnectCallAdapter) Execute(
 	httpReq.Header.Set("Content-Type", "application/json")
 	httpReq.Header.Set("Connect-Protocol-Version", "1")
 
-	resp, err := a.client.Do(httpReq)
+	noRedirects := *client
+	noRedirects.CheckRedirect = refuseRedirect
+
+	resp, err := noRedirects.Do(httpReq)
+	if errors.Is(err, errConnectRedirect) {
+		return nil, &connector.ExecutionError{
+			Class:   connector.ErrorFatal,
+			Code:    "CONNECT_REDIRECT_REFUSED",
+			Message: fmt.Sprintf("%s/%s: %v", service, rpc, err),
+		}
+	}
 	if err != nil {
 		return nil, &connector.ExecutionError{
 			Class:   connector.ErrorExternalDependency,

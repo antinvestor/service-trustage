@@ -21,8 +21,10 @@ import (
 
 	"github.com/pitabwire/frame/v3/datastore"
 	"github.com/pitabwire/util"
+	"gorm.io/gorm"
 
 	"github.com/antinvestor/service-trustage/apps/formstore/service/models"
+	"github.com/antinvestor/service-trustage/pkg/pgindex"
 )
 
 // Migrate runs GORM AutoMigrate for all models and creates partial indexes.
@@ -47,6 +49,10 @@ func Migrate(ctx context.Context, manager datastore.Manager) error {
 		return fmt.Errorf("auto-migrate database schema: %w", err)
 	}
 
+	if swapErr := migrateSubmissionIdempotencyKey(db); swapErr != nil {
+		return swapErr
+	}
+
 	for _, indexDef := range migrationIndexes() {
 		for _, indexName := range indexDef.Names {
 			if db.Migrator().HasIndex(indexDef.Model, indexName) {
@@ -64,6 +70,20 @@ func Migrate(ctx context.Context, manager datastore.Manager) error {
 	return nil
 }
 
+// migrateSubmissionIdempotencyKey replaces idx_fs_idempotency, unique per
+// tenant, with idx_fs_idempotency_partition, unique per tenant and
+// partition, matching the scope of FindByIdempotencyKey. See pgindex.Swap.
+func migrateSubmissionIdempotencyKey(db *gorm.DB) error {
+	return pgindex.Swap{
+		New: "idx_fs_idempotency_partition",
+		Create: "CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS idx_fs_idempotency_partition" +
+			" ON form_submissions (tenant_id, partition_id, idempotency_key)" +
+			" WHERE idempotency_key IS NOT NULL AND idempotency_key <> '' AND deleted_at IS NULL",
+		Timeout: pgindex.TimeoutFromEnv(db.Statement.Context),
+		Old:     "idx_fs_idempotency",
+	}.Run(db)
+}
+
 type migrationIndex struct {
 	Model any
 	Names []string
@@ -77,7 +97,7 @@ func migrationIndexes() []migrationIndex {
 		},
 		{
 			Model: &formSubmissionIndexModel{},
-			Names: []string{"idx_fs_form_id", "idx_fs_idempotency", "idx_fs_tenant"},
+			Names: []string{"idx_fs_form_id", "idx_fs_tenant"},
 		},
 	}
 }
@@ -91,11 +111,10 @@ type formDefinitionIndexModel struct {
 func (formDefinitionIndexModel) TableName() string { return "form_definitions" }
 
 type formSubmissionIndexModel struct {
-	TenantID       string    `gorm:"column:tenant_id;index:idx_fs_form_id,where:deleted_at IS NULL,priority:1;index:idx_fs_idempotency,unique,where:idempotency_key IS NOT NULL AND idempotency_key <> '' AND deleted_at IS NULL,priority:1;index:idx_fs_tenant,priority:1"`
-	PartitionID    string    `gorm:"column:partition_id;index:idx_fs_tenant,priority:2"`
-	FormID         string    `gorm:"column:form_id;index:idx_fs_form_id,where:deleted_at IS NULL,priority:2"`
-	CreatedAt      time.Time `gorm:"column:created_at;index:idx_fs_form_id,sort:desc,where:deleted_at IS NULL,priority:3"`
-	IdempotencyKey string    `gorm:"column:idempotency_key;index:idx_fs_idempotency,unique,where:idempotency_key IS NOT NULL AND idempotency_key <> '' AND deleted_at IS NULL,priority:2"`
+	TenantID    string    `gorm:"column:tenant_id;index:idx_fs_form_id,where:deleted_at IS NULL,priority:1;index:idx_fs_tenant,priority:1"`
+	PartitionID string    `gorm:"column:partition_id;index:idx_fs_tenant,priority:2"`
+	FormID      string    `gorm:"column:form_id;index:idx_fs_form_id,where:deleted_at IS NULL,priority:2"`
+	CreatedAt   time.Time `gorm:"column:created_at;index:idx_fs_form_id,sort:desc,where:deleted_at IS NULL,priority:3"`
 }
 
 func (formSubmissionIndexModel) TableName() string { return "form_submissions" }

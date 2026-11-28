@@ -21,6 +21,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -64,7 +65,8 @@ func connectServer(t *testing.T, status int, contentType, body string) (*httptes
 func connectAdapter(t *testing.T, routes string) *adapters.ConnectCallAdapter {
 	t.Helper()
 
-	parsed, err := adapters.ParseConnectRoutes(routes)
+	// Routes must name a DNS host; httptest servers listen on 127.0.0.1.
+	parsed, err := adapters.ParseConnectRoutes(strings.ReplaceAll(routes, "http://127.0.0.1:", "http://localhost:"))
 	require.NoError(t, err)
 
 	return adapters.NewConnectCallAdapter(&http.Client{}, parsed)
@@ -406,4 +408,29 @@ func TestConnectCall_EndpointOnAnOperatorTrustedHost(t *testing.T) {
 	require.NoError(t, adapter.Validate(endpointInput("https://api.example.org/loans")))
 	require.Error(t, adapter.Validate(endpointInput("https://evil-api.example.org.attacker.com/loans")))
 	require.Error(t, adapter.Validate(endpointInput("https://other.example.com/loans")))
+}
+
+// An IPv6 literal whose zone ends in ".svc", or a name spelling an IP before
+// the suffix, is not an in-cluster host.
+func TestConnectCall_EndpointRejectsTrustedSuffixSpoofs(t *testing.T) {
+	t.Parallel()
+	adapter := connectAdapter(t, "")
+
+	for _, endpoint := range []string{
+		"http://[::1%25.svc]:8080",
+		"http://[::ffff:169.254.169.254%25.svc]",
+		"http://[::ffff:127.0.0.1%25.svc.cluster.local]",
+		"http://127.0.0.1.svc:8080",
+	} {
+		require.Error(t, adapter.Validate(endpointInput(endpoint)), endpoint)
+	}
+}
+
+// A fully qualified trusted host with a trailing dot is still trusted.
+func TestConnectCall_EndpointAcceptsTrailingDotTrustedHost(t *testing.T) {
+	t.Parallel()
+	adapter := connectAdapter(t, "")
+
+	require.NoError(t, adapter.Validate(endpointInput("http://service-loans.fintech.svc.:8080")))
+	require.NoError(t, adapter.Validate(endpointInput("http://service-loans.fintech.svc.cluster.local.")))
 }

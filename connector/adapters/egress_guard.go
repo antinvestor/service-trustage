@@ -122,7 +122,7 @@ func (g *egressGuard) validateParsed(ctx context.Context, parsed *url.URL) error
 
 	// Trusted hosts are operator topology; their names may only resolve
 	// inside the cluster, so validation does not depend on DNS for them.
-	if isTrustedHostSuffix(strings.ToLower(strings.TrimSuffix(hostname, "."))) {
+	if isTrustedHostname(hostname) {
 		return nil
 	}
 
@@ -131,12 +131,14 @@ func (g *egressGuard) validateParsed(ctx context.Context, parsed *url.URL) error
 }
 
 // allowedAddrs resolves hostname and returns the addresses that may be
-// dialed. Trusted hosts return every address unchecked. Any other host fails
-// if it is an internal name, cannot be resolved, resolves to nothing, or has
-// any blocked address.
+// dialed. Trusted hosts (DNS names only, never literals) may resolve to
+// private addresses but never to link-local, unspecified or multicast ones,
+// which is where cloud metadata lives. Any other host fails if it is an
+// internal name, cannot be resolved, resolves to nothing, or has any
+// blocked address.
 func (g *egressGuard) allowedAddrs(ctx context.Context, hostname string) ([]net.IP, error) {
 	lower := strings.ToLower(strings.TrimSuffix(hostname, "."))
-	trusted := isTrustedHostSuffix(lower)
+	trusted := isTrustedHostname(hostname)
 
 	// ".svc.cluster.local" is trusted but would otherwise hit the ".local" rule.
 	if !trusted && isInternalHostname(lower) {
@@ -153,7 +155,7 @@ func (g *egressGuard) allowedAddrs(ctx context.Context, hostname string) ([]net.
 
 	ips := make([]net.IP, 0, len(addrs))
 	for _, a := range addrs {
-		if !trusted && (a.IP == nil || g.blocked(a.IP)) {
+		if a.IP == nil || (trusted && blockedForTrusted(a.IP)) || (!trusted && g.blocked(a.IP)) {
 			return nil, fmt.Errorf("URL hostname %q resolves to private IP %s", hostname, a.IP)
 		}
 		ips = append(ips, a.IP)
@@ -186,6 +188,12 @@ func (g *egressGuard) dialContext(ctx context.Context, network, addr string) (ne
 		}
 	}
 	return nil, fmt.Errorf("egress dial %s: %w", addr, errors.Join(errs...))
+}
+
+// blockedForTrusted reports addresses no trusted name may resolve to.
+func blockedForTrusted(ip net.IP) bool {
+	return ip.IsUnspecified() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
+		ip.IsInterfaceLocalMulticast() || ip.IsMulticast()
 }
 
 func isInternalHostname(lower string) bool {

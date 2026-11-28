@@ -36,11 +36,14 @@ const (
 // auth headers, and multiple body encoding types.
 type HTTPAdapter struct {
 	client *http.Client
+	auth   stepAuth
 }
 
-// NewHTTPAdapter creates a new HTTPAdapter with the given HTTP client.
-func NewHTTPAdapter(client *http.Client) *HTTPAdapter {
-	return &HTTPAdapter{client: client}
+// NewHTTPAdapter creates a new HTTPAdapter. client must not attach platform
+// credentials: it carries only what the step declares. A step that declares
+// auth mode "service" uses the client given by WithServiceAuthClient.
+func NewHTTPAdapter(client *http.Client, opts ...StepAuthOption) *HTTPAdapter {
+	return &HTTPAdapter{client: client, auth: newStepAuth(opts)}
 }
 
 func (a *HTTPAdapter) Type() string        { return httpType }
@@ -55,7 +58,8 @@ func (a *HTTPAdapter) InputSchema() json.RawMessage {
 			"headers": {"type": "object", "additionalProperties": {"type": "string"}},
 			"query": {"type": "object", "additionalProperties": {"type": "string"}},
 			"body": {"type": "object"},
-			"auth_header": {"type": "string"}
+			"auth_header": {"type": "string"},
+			"auth": ` + stepAuthInputSchema + `
 		}
 	}`)
 }
@@ -98,8 +102,13 @@ func (a *HTTPAdapter) Execute( //nolint:funlen,gocognit // HTTP request building
 	rawURL, _ := req.Input["url"].(string)
 	method, _ := req.Input["method"].(string)
 
+	client, authErr := a.auth.resolveStepClient(ctx, req, rawURL, a.client)
+	if authErr != nil {
+		return nil, authErr
+	}
+
 	// SSRF protection: validate URL is not targeting internal networks.
-	if ssrfErr := validateExternalURL(ctx, rawURL); ssrfErr != nil {
+	if ssrfErr := a.auth.validateURL(ctx, rawURL); ssrfErr != nil {
 		return nil, &connector.ExecutionError{
 			Class:   connector.ErrorFatal,
 			Code:    "SSRF_BLOCKED",
@@ -177,7 +186,7 @@ func (a *HTTPAdapter) Execute( //nolint:funlen,gocognit // HTTP request building
 		httpReq.Header.Set("Idempotency-Key", req.IdempotencyKey)
 	}
 
-	resp, err := a.client.Do(httpReq)
+	resp, err := client.Do(httpReq)
 	if err != nil {
 		return nil, &connector.ExecutionError{
 			Class:   connector.ErrorExternalDependency,

@@ -22,6 +22,7 @@ import (
 
 	"github.com/pitabwire/frame/v3/datastore"
 	"github.com/pitabwire/frame/v3/datastore/pool"
+	"github.com/pitabwire/frame/v3/security"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
@@ -71,16 +72,29 @@ func (r *eventLogRepository) Create(ctx context.Context, event *models.EventLog)
 	return r.BaseRepository.Create(ctx, event)
 }
 
-// FindByIdempotencyKey returns an existing event with the given idempotency key, or nil if not found.
+// FindByIdempotencyKey returns the caller's event with the given idempotency
+// key, scoped to the tenant and partition in ctx's claims.
 func (r *eventLogRepository) FindByIdempotencyKey(
 	ctx context.Context,
 	key string,
 ) (*models.EventLog, error) {
-	db := r.pool.DB(ctx, true)
+	claims := security.ClaimsFromContext(ctx)
+	if claims == nil || claims.GetTenantID() == "" {
+		return nil, errors.New("find by idempotency key: no tenant in context")
+	}
+
+	// Read the primary: this lookup follows a unique-key violation on insert,
+	// and a lagging replica would not yet have the row that caused it.
+	db := r.pool.DB(ctx, false)
 
 	var event models.EventLog
 
-	result := db.Where("idempotency_key = ? AND deleted_at IS NULL", key).First(&event)
+	// Keys are unique per tenant and partition (idx_el_idempotency_key), so
+	// the lookup is scoped the same way.
+	result := db.Where(
+		"tenant_id = ? AND partition_id = ? AND idempotency_key = ? AND deleted_at IS NULL",
+		claims.GetTenantID(), claims.GetPartitionID(), key,
+	).First(&event)
 	if result.Error != nil {
 		return nil, fmt.Errorf("find by idempotency key: %w", result.Error)
 	}

@@ -91,16 +91,16 @@ func TestIsTrustedHostSuffix_BoundaryMatchOnly(t *testing.T) {
 	// ".svc" must NOT match "example.svc.example.com" because the latter
 	// has ".com" as its rightmost label; matching there would let an
 	// attacker rebind external DNS to internal IPs via the suffix.
-	if isTrustedHostSuffix("opportunities-crawler.product-opportunities.svc") != true {
+	if isTrustedHostname("opportunities-crawler.product-opportunities.svc") != true {
 		t.Fatal("expected canonical Service DNS to match")
 	}
-	if isTrustedHostSuffix("svc") != true {
-		t.Fatal("expected bare 'svc' (the literal suffix) to match")
+	if isTrustedHostname("svc") {
+		t.Fatal("the bare default suffix 'svc' is not a host")
 	}
-	if isTrustedHostSuffix("example.svc.example.com") {
+	if isTrustedHostname("example.svc.example.com") {
 		t.Fatal("must not match a hostname where .svc is mid-path")
 	}
-	if isTrustedHostSuffix("opportunities-crawler.product-opportunities.svc.cluster.local") != true {
+	if isTrustedHostname("opportunities-crawler.product-opportunities.svc.cluster.local") != true {
 		t.Fatal("expected FQDN Service DNS to match")
 	}
 }

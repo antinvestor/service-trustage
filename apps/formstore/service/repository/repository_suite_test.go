@@ -235,3 +235,68 @@ func (s *RepositorySuite) TestMigrate_ReturnsErrorWhenPoolMissing() {
 	s.Require().Error(err)
 	s.Contains(err.Error(), "pool")
 }
+
+func (s *RepositorySuite) migrate() {
+	ctx := context.Background()
+	manager, err := datastoremanager.NewManager(ctx)
+	s.Require().NoError(err)
+	manager.AddPool(ctx, datastore.DefaultPoolName, s.dbPool)
+	s.Require().NoError(Migrate(ctx, manager))
+}
+
+func (s *RepositorySuite) indexExists(name string) bool {
+	var n int64
+	s.Require().NoError(s.dbPool.DB(context.Background(), true).Raw(
+		"SELECT COUNT(*) FROM pg_indexes WHERE tablename = 'form_submissions' AND indexname = ?", name,
+	).Scan(&n).Error)
+	return n == 1
+}
+
+// The v0.6 tenant-wide idempotency index is replaced by one per tenant and
+// partition, and a second run is a no-op.
+func (s *RepositorySuite) TestMigrate_ReplacesTenantWideIdempotencyIndex() {
+	s.Require().NoError(s.dbPool.DB(context.Background(), false).Exec(
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_fs_idempotency ON form_submissions (tenant_id, idempotency_key)
+		 WHERE idempotency_key IS NOT NULL AND idempotency_key <> '' AND deleted_at IS NULL`,
+	).Error)
+
+	s.migrate()
+	s.migrate()
+
+	s.False(s.indexExists("idx_fs_idempotency"), "the tenant-wide index must be dropped")
+	s.True(s.indexExists("idx_fs_idempotency_partition"))
+}
+
+func (s *RepositorySuite) scopeCtx(tenant, partition string) context.Context {
+	claims := &security.AuthenticationClaims{TenantID: tenant, PartitionID: partition}
+	claims.Subject = "scope-user"
+	return claims.ClaimsToContext(context.Background())
+}
+
+// FindByIdempotencyKey must only see the caller's own tenant and partition.
+func (s *RepositorySuite) TestFormSubmissionRepository_IdempotencyLookupIsScoped() {
+	s.migrate()
+
+	scopes := []struct{ tenant, partition string }{{"tenant-a", "p1"}, {"tenant-a", "p2"}, {"tenant-b", "p1"}}
+	ids := map[string]string{}
+	for _, sc := range scopes {
+		ctx := s.scopeCtx(sc.tenant, sc.partition)
+		sub := &models.FormSubmission{
+			FormID: "f1", SubmitterID: "u", Status: models.SubmissionStatusPending,
+			Data: `{}`, IdempotencyKey: "shared", Metadata: `{}`,
+		}
+		s.Require().NoError(s.subRepo.Create(ctx, sub), "%s/%s", sc.tenant, sc.partition)
+		ids[sc.tenant+"/"+sc.partition] = sub.ID
+	}
+
+	for _, sc := range scopes {
+		got, err := s.subRepo.FindByIdempotencyKey(s.scopeCtx(sc.tenant, sc.partition), "shared")
+		s.Require().NoError(err)
+		s.Equal(ids[sc.tenant+"/"+sc.partition], got.ID, "%s/%s must find its own submission", sc.tenant, sc.partition)
+	}
+
+	_, err := s.subRepo.FindByIdempotencyKey(s.scopeCtx("tenant-c", "p1"), "shared")
+	s.Require().Error(err)
+	_, err = s.subRepo.FindByIdempotencyKey(context.Background(), "shared")
+	s.Require().Error(err)
+}
