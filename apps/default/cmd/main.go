@@ -163,7 +163,10 @@ func main() { //nolint:funlen,gocyclo,gocognit,cyclop // main wires roles, queue
 	// every redirect hop is re-validated and the dialer only connects to
 	// addresses it has checked. connect.call keeps the shared client because
 	// it only reaches operator-configured routes and trusted hosts.
-	egressClient := svc.HTTPClientManager().Client(ctx,
+	// Built directly rather than via HTTPClientManager().Client(ctx, opts...):
+	// that falls back to the unguarded shared client if construction fails,
+	// whereas NewHTTPClient returns a client that errors on every request.
+	egressClient := frameclient.NewHTTPClient(ctx,
 		frameclient.WithHTTPTransport(adapters.EgressTransport()),
 		frameclient.WithHTTPCheckRedirect(adapters.EgressCheckRedirect),
 	)
