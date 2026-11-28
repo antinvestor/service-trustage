@@ -56,6 +56,14 @@ type Config struct {
 	// with no route fails without retry. Only these bases are ever called.
 	ConnectRoutes string `env:"TRUSTAGE_CONNECT_ROUTES"`
 
+	// Compatibility for one release. http.request and webhook.call steps no
+	// longer carry trustage's service token unless they declare
+	// auth: {mode: service}. When true, a step with no auth input that
+	// targets a trusted host (TRUSTAGE_URL_TRUSTED_HOST_SUFFIXES) and sets no
+	// Authorization header still gets the token. Untrusted hosts never do.
+	// Temporary: removed in the release after the one that introduced it.
+	ImplicitServiceAuthTrustedHosts bool `env:"TRUSTAGE_IMPLICIT_SERVICE_AUTH_TRUSTED_HOSTS" envDefault:"false"`
+
 	// Cloud Tasks delayed publisher (optional; empty = Noop delayed).
 	CloudTasksDelayedURLTemplate string `env:"CLOUD_TASKS_DELAYED_URL_TEMPLATE"`
 	// Max schedule horizon for delayed wakes (hours). Default 720 = 30 days.

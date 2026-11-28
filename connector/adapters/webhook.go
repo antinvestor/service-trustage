@@ -35,11 +35,13 @@ const (
 // WebhookAdapter sends HTTP requests to webhook URLs.
 type WebhookAdapter struct {
 	client *http.Client
+	auth   stepAuth
 }
 
-// NewWebhookAdapter creates a new WebhookAdapter with the given HTTP client.
-func NewWebhookAdapter(client *http.Client) *WebhookAdapter {
-	return &WebhookAdapter{client: client}
+// NewWebhookAdapter creates a new WebhookAdapter. client must not attach
+// platform credentials; see NewHTTPAdapter for auth mode "service".
+func NewWebhookAdapter(client *http.Client, opts ...StepAuthOption) *WebhookAdapter {
+	return &WebhookAdapter{client: client, auth: newStepAuth(opts)}
 }
 
 func (a *WebhookAdapter) Type() string        { return webhookType }
@@ -52,7 +54,9 @@ func (a *WebhookAdapter) InputSchema() json.RawMessage {
 			"url": {"type": "string", "format": "uri"},
 			"method": {"type": "string", "enum": ["POST", "PUT", "PATCH"], "default": "POST"},
 			"headers": {"type": "object", "additionalProperties": {"type": "string"}},
-			"body": {"type": "object"}
+			"body": {"type": "object"},
+			"auth_header": {"type": "string"},
+			"auth": ` + stepAuthInputSchema + `
 		}
 	}`)
 }
@@ -79,7 +83,7 @@ func (a *WebhookAdapter) Validate(req *connector.ExecuteRequest) error {
 	return nil
 }
 
-func (a *WebhookAdapter) Execute(
+func (a *WebhookAdapter) Execute( //nolint:funlen // request building is inherently verbose
 	ctx context.Context,
 	req *connector.ExecuteRequest,
 ) (*connector.ExecuteResponse, *connector.ExecutionError) {
@@ -94,8 +98,13 @@ func (a *WebhookAdapter) Execute(
 		method = http.MethodPost
 	}
 
+	client, authErr := a.auth.resolveStepClient(req.Input, url, a.client)
+	if authErr != nil {
+		return nil, authErr
+	}
+
 	// SSRF protection: validate URL is not targeting internal networks.
-	if err := validateExternalURL(ctx, url); err != nil {
+	if err := a.auth.validateURL(ctx, url); err != nil {
 		return nil, &connector.ExecutionError{
 			Class:   connector.ErrorFatal,
 			Code:    "SSRF_BLOCKED",
@@ -137,12 +146,16 @@ func (a *WebhookAdapter) Execute(
 		}
 	}
 
+	if authHeader, ok := req.Input["auth_header"].(string); ok && authHeader != "" {
+		httpReq.Header.Set("Authorization", authHeader)
+	}
+
 	// Set idempotency key header if provided.
 	if req.IdempotencyKey != "" {
 		httpReq.Header.Set("Idempotency-Key", req.IdempotencyKey)
 	}
 
-	resp, err := a.client.Do(httpReq)
+	resp, err := client.Do(httpReq)
 	if err != nil {
 		return nil, &connector.ExecutionError{
 			Class:   connector.ErrorExternalDependency,

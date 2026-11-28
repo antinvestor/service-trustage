@@ -9,6 +9,7 @@ Connector adapters are the integration layer between trustage workflows and exte
 - [Error Classification](#error-classification)
 - [HTTP Status Classification](#http-status-classification)
 - [SSRF Protection](#ssrf-protection)
+- [Step Authentication](#step-authentication)
 - [Shared API Post Helper](#shared-api-post-helper)
 - [Adapters](#adapters)
   - [`webhook.call` — Send Webhook](#webhookcall--send-webhook)
@@ -221,7 +222,50 @@ Only `http` and `https` are allowed. All other schemes (file, ftp, gopher, etc.)
 | `fd00::/8` | IPv6 unique local |
 
 ### DNS Resolution Behavior
-If DNS resolution fails, the request is **allowed to proceed** — the HTTP client will produce a more descriptive error. This prevents DNS hiccups from blocking legitimate requests.
+If DNS resolution fails, the request is **rejected** (fail closed). The dialer resolves the host again, checks every address and connects only to an address it checked, and every redirect hop is validated the same way.
+
+---
+
+## Step Authentication
+
+`webhook.call` and `http.request` send **only the credentials the step declares**: `auth_header`, an `Authorization` entry in `headers`, or nothing. Trustage's own service token is never attached by default.
+
+A step that must call a platform service as trustage opts in:
+
+```yaml
+input:
+  url: "http://billing.platform.svc/admin/reconcile"
+  method: POST
+  auth:
+    mode: service   # "none" (default) or "service"
+```
+
+| `auth.mode` | Behaviour |
+|-------------|-----------|
+| `none` (default) | No platform token. The step's own `auth_header` / `headers.Authorization` is sent unchanged. |
+| `service` | Trustage's client-credentials token is sent as `Authorization: Bearer ...`. |
+
+Rules for `mode: service`:
+
+- The URL host must match `TRUSTAGE_URL_TRUSTED_HOST_SUFFIXES` (default `.svc`, `.svc.cluster.local`). Otherwise the step fails with `SERVICE_AUTH_UNTRUSTED_HOST` (fatal) and no request is sent.
+- It cannot be combined with `auth_header` or `headers.Authorization` (`INVALID_AUTH`).
+- A redirect to a host outside the trusted set is refused. The token is also attached per hop only to trusted hosts, so it never follows a redirect off the set.
+- The token is fetched from the identity provider with the platform client, not through the egress guard (the provider resolves to private in-cluster addresses).
+- If trustage has no OAuth2 client configured the step fails with `SERVICE_AUTH_UNAVAILABLE`.
+
+Other values of `auth.mode`, or an `auth` that is not an object, fail with `INVALID_AUTH_MODE`.
+
+`connect.call` is unchanged: it always uses trustage's service identity, because it only reaches operator-configured routes and trusted hosts. The `api_key` adapters (`notification.*`, `payment.*`, `approval.request`) send only their configured key.
+
+### Compatibility flag (one release)
+
+Before this change every step carried trustage's token, so workflows calling trusted admin endpoints may rely on it. Add `auth: {mode: service}` to those steps. To bridge the upgrade, set:
+
+```
+TRUSTAGE_IMPLICIT_SERVICE_AUTH_TRUSTED_HOSTS=true
+```
+
+With the flag, a step with **no** `auth` input that targets a trusted host and sets no `Authorization` header gets the token as if it declared `mode: service`. Untrusted hosts never get it, and an explicit `mode: none` is respected. The flag defaults to `false` and will be removed in the following release.
 
 ---
 
@@ -266,6 +310,8 @@ Sends an HTTP POST/PUT/PATCH request to an external webhook URL. Designed for fi
 | `method` | string | No | `"POST"` | HTTP method: `POST`, `PUT`, or `PATCH` |
 | `headers` | object (string values) | No | — | Custom HTTP headers |
 | `body` | object | No | — | JSON request body |
+| `auth_header` | string | No | — | Value for `Authorization` header |
+| `auth` | object | No | `{mode: none}` | See [Step Authentication](#step-authentication) |
 
 #### Config Schema
 
@@ -285,7 +331,7 @@ Empty object — no configuration needed.
 3. Defaults method to `POST` if not specified
 4. Marshals `body` to JSON
 5. Sets `Content-Type: application/json`
-6. Applies custom headers from `headers` input
+6. Applies custom headers from `headers` input, then `auth_header` as `Authorization` if provided
 7. Sets `Idempotency-Key` header if `IdempotencyKey` is provided
 8. Executes HTTP request
 9. Reads response body (max 1MB)
@@ -297,6 +343,10 @@ Empty object — no configuration needed.
 | Code | Class | Cause |
 |------|-------|-------|
 | `SSRF_BLOCKED` | fatal | URL targets internal network |
+| `SERVICE_AUTH_UNTRUSTED_HOST` | fatal | `auth.mode: service` on a host outside the trusted suffixes |
+| `INVALID_AUTH` | fatal | `auth.mode: service` combined with a step `Authorization` header |
+| `INVALID_AUTH_MODE` | fatal | Unknown `auth.mode`, or `auth` is not an object |
+| `SERVICE_AUTH_UNAVAILABLE` | fatal | `auth.mode: service` but trustage has no OAuth2 client configured |
 | `MARSHAL_ERROR` | fatal | Failed to serialize request body |
 | `REQUEST_ERROR` | fatal | Failed to create HTTP request |
 | `HTTP_ERROR` | external_dependency | HTTP client error (connection, DNS, timeout) |
@@ -344,6 +394,7 @@ Full-featured HTTP client adapter supporting all standard methods, query paramet
 | `query` | object (string values) | No | — | URL query parameters |
 | `body` | object | No | — | JSON request body |
 | `auth_header` | string | No | — | Value for `Authorization` header |
+| `auth` | object | No | `{mode: none}` | See [Step Authentication](#step-authentication) |
 
 #### Config Schema
 
@@ -377,7 +428,7 @@ Empty object — no configuration needed.
 |---------|---------------|----------------|
 | Methods | POST, PUT, PATCH | GET, POST, PUT, PATCH, DELETE |
 | Query params | No | Yes |
-| Auth header | No | Yes (`auth_header` field) |
+| Auth header | Yes (`auth_header` field) | Yes (`auth_header` field) |
 | Response headers | Not returned | Returned in output |
 | Default method | POST | None (required) |
 
