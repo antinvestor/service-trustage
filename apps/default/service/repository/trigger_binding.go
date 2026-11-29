@@ -104,9 +104,26 @@ func (r *triggerBindingRepository) ReplaceForWorkflow(
 	target WorkflowRoutingTarget,
 	bindings []*models.TriggerBinding,
 ) error {
-	now := time.Now().UTC()
-	ids := make([]string, 0, len(bindings))
+	db := r.BaseRepository.Pool().DB(ctx, false)
+	txErr := db.Transaction(func(tx *gorm.DB) error {
+		return replaceTriggerBindingsTx(tx, target, bindings, time.Now().UTC())
+	})
+	if txErr != nil {
+		return fmt.Errorf("replace trigger bindings for %s v%d: %w", target.WorkflowName, target.WorkflowVersion, txErr)
+	}
 
+	return nil
+}
+
+// replaceTriggerBindingsTx makes bindings the only active trigger bindings of
+// target's workflow name, inside the caller's transaction.
+func replaceTriggerBindingsTx(
+	tx *gorm.DB,
+	target WorkflowRoutingTarget,
+	bindings []*models.TriggerBinding,
+	now time.Time,
+) error {
+	ids := make([]string, 0, len(bindings))
 	for i, b := range bindings {
 		stampDeterministicRow(&b.BaseModel, routingRowID("tb_", "trigger", target, i), target, now)
 		b.WorkflowName = target.WorkflowName
@@ -118,49 +135,39 @@ func (r *triggerBindingRepository) ReplaceForWorkflow(
 		ids = append(ids, b.ID)
 	}
 
-	db := r.BaseRepository.Pool().DB(ctx, false)
+	otherVersions := tx.Model(&models.TriggerBinding{}).
+		Where(
+			"tenant_id = ? AND partition_id = ? AND workflow_name = ? AND workflow_version <> ? AND active = true AND deleted_at IS NULL",
+			target.TenantID, target.PartitionID, target.WorkflowName, target.WorkflowVersion,
+		).
+		UpdateColumns(map[string]any{"active": false, "modified_at": now})
+	if otherVersions.Error != nil {
+		return fmt.Errorf("deactivate other versions: %w", otherVersions.Error)
+	}
 
-	txErr := db.Transaction(func(tx *gorm.DB) error {
-		otherVersions := tx.Model(&models.TriggerBinding{}).
-			Where(
-				"tenant_id = ? AND partition_id = ? AND workflow_name = ? AND workflow_version <> ? AND active = true AND deleted_at IS NULL",
-				target.TenantID, target.PartitionID, target.WorkflowName, target.WorkflowVersion,
-			).
-			UpdateColumns(map[string]any{"active": false, "modified_at": now})
-		if otherVersions.Error != nil {
-			return fmt.Errorf("deactivate other versions: %w", otherVersions.Error)
+	if len(bindings) > 0 {
+		upsert := tx.Clauses(clause.OnConflict{
+			Columns: []clause.Column{{Name: "id"}},
+			DoUpdates: clause.AssignmentColumns([]string{
+				"event_type", "event_filter", "key_expr", "input_mapping",
+				"active", "modified_at", "deleted_at",
+			}),
+		}).Create(&bindings)
+		if upsert.Error != nil {
+			return fmt.Errorf("upsert bindings: %w", upsert.Error)
 		}
+	}
 
-		if len(bindings) > 0 {
-			upsert := tx.Clauses(clause.OnConflict{
-				Columns: []clause.Column{{Name: "id"}},
-				DoUpdates: clause.AssignmentColumns([]string{
-					"event_type", "event_filter", "key_expr", "input_mapping",
-					"active", "modified_at", "deleted_at",
-				}),
-			}).Create(&bindings)
-			if upsert.Error != nil {
-				return fmt.Errorf("upsert bindings: %w", upsert.Error)
-			}
-		}
-
-		stale := tx.Model(&models.TriggerBinding{}).
-			Where(
-				"tenant_id = ? AND partition_id = ? AND workflow_name = ? AND workflow_version = ? AND active = true AND deleted_at IS NULL",
-				target.TenantID, target.PartitionID, target.WorkflowName, target.WorkflowVersion,
-			)
-		if len(ids) > 0 {
-			stale = stale.Where("id NOT IN ?", ids)
-		}
-
-		if staleErr := stale.UpdateColumns(map[string]any{"active": false, "modified_at": now}).Error; staleErr != nil {
-			return fmt.Errorf("deactivate stale bindings: %w", staleErr)
-		}
-
-		return nil
-	})
-	if txErr != nil {
-		return fmt.Errorf("replace trigger bindings for %s v%d: %w", target.WorkflowName, target.WorkflowVersion, txErr)
+	stale := tx.Model(&models.TriggerBinding{}).
+		Where(
+			"tenant_id = ? AND partition_id = ? AND workflow_name = ? AND workflow_version = ? AND active = true AND deleted_at IS NULL",
+			target.TenantID, target.PartitionID, target.WorkflowName, target.WorkflowVersion,
+		)
+	if len(ids) > 0 {
+		stale = stale.Where("id NOT IN ?", ids)
+	}
+	if staleErr := stale.UpdateColumns(map[string]any{"active": false, "modified_at": now}).Error; staleErr != nil {
+		return fmt.Errorf("deactivate stale bindings: %w", staleErr)
 	}
 
 	return nil

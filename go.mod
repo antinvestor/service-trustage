@@ -15,7 +15,7 @@ require (
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/lib/pq v1.12.3
 	github.com/openai/openai-go/v3 v3.54.0
-	github.com/pitabwire/frame/v3 v3.0.4
+	github.com/pitabwire/frame/v3 v3.0.6
 	github.com/pitabwire/natspubsub v0.8.5
 	github.com/pitabwire/util v0.9.1
 	github.com/robfig/cron/v3 v3.0.1
