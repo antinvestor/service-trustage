@@ -17,11 +17,13 @@ package business
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"reflect"
 	"time"
 
 	"github.com/pitabwire/util"
+	"gorm.io/gorm"
 
 	"github.com/antinvestor/service-trustage/apps/default/service/models"
 	"github.com/antinvestor/service-trustage/apps/default/service/repository"
@@ -129,11 +131,13 @@ func (b *workflowBusiness) createWorkflow(
 	version, identical := nextVersionOrIdentical(existing, dslBlob)
 	if identical != nil {
 		// Identical live version already exists — idempotent. An ACTIVE one
-		// re-asserts its routing so a version registered before triggers and
-		// signals were persisted is repaired by the next deploy.
+		// is re-activated: that re-asserts its routing and schedules (keeping
+		// their pending fires) and archives any other version of the name
+		// still ACTIVE, so the next sync repairs a name older releases left
+		// with several ACTIVE versions.
 		if identical.Status == models.WorkflowStatusActive {
-			if routeErr := b.assertRouting(ctx, identical, spec); routeErr != nil {
-				return nil, routeErr
+			if actErr := b.activateWorkflow(ctx, identical.ID); actErr != nil {
+				return nil, actErr
 			}
 		}
 		return identical, nil
@@ -433,106 +437,108 @@ func (b *workflowBusiness) ActivateWorkflow(ctx context.Context, id string) erro
 }
 
 func (b *workflowBusiness) activateWorkflow(ctx context.Context, id string) error {
-	log := util.Log(ctx)
-
-	// Primary reads: this workflow + its schedules may have been created
-	// milliseconds ago on the primary; a replica read here can miss them under
-	// replication lag (read-your-writes), which leaves the workflow stuck DRAFT.
-	def, err := b.defRepo.GetByIDForUpdate(ctx, id)
+	// One transaction: lock every version of the name, archive the other
+	// ACTIVE versions, hand the schedules and trigger bindings to this one.
+	// A failure leaves the previous state intact; a retry re-runs it.
+	def, err := b.defRepo.ActivateVersion(ctx, id, planActivation)
 	if err != nil {
-		return fmt.Errorf("%w: %w", ErrWorkflowNotFound, err)
+		return classifyLifecycleErr(err)
 	}
-	err = def.TransitionTo(models.WorkflowStatusActive)
-	if err != nil {
+	util.Log(ctx).Info("workflow activated", "workflow_id", def.ID, "name", def.Name,
+		"version", def.WorkflowVersion)
+	return nil
+}
+
+func classifyLifecycleErr(err error) error {
+	switch {
+	case errors.Is(err, repository.ErrDefinitionTransition):
 		return fmt.Errorf("%w: %w", ErrInvalidWorkflowStatus, err)
-	}
-
-	// Tx1: workflow status (single-table auto-commit).
-	err = b.defRepo.Update(ctx, def)
-	if err != nil {
-		return fmt.Errorf("update workflow: %w", err)
-	}
-
-	// Build fire plans from the PRIMARY (read-your-writes — see above).
-	myScheds, err := b.scheduleRepo.ListByWorkflowForUpdate(ctx, def.Name, def.WorkflowVersion)
-	if err != nil {
-		return fmt.Errorf("list schedules: %w", err)
-	}
-
-	now := time.Now().UTC()
-	fires := make([]repository.ScheduleActivation, 0, len(myScheds))
-	for _, sch := range myScheds {
-		cronSched, parseErr := dsl.ParseCron(sch.CronExpr)
-		if parseErr != nil {
-			return fmt.Errorf("parse cron for %s: %w", sch.Name, parseErr)
-		}
-		nominal, tzErr := cronSched.NextInZone(now, sch.Timezone)
-		if tzErr != nil {
-			return fmt.Errorf("timezone for %s: %w", sch.Name, tzErr)
-		}
-		jitter := dsl.JitterFor(sch.ID, cronSched, nominal)
-		fires = append(fires, repository.ScheduleActivation{
-			ID:            sch.ID,
-			NextFireAt:    nominal.Add(jitter),
-			JitterSeconds: int(jitter / time.Second),
-		})
-	}
-
-	// Tx2: deactivate siblings + activate this version (single-table tx).
-	err = b.scheduleRepo.ActivateByWorkflow(
-		ctx, def.Name, def.WorkflowVersion, def.TenantID, def.PartitionID, fires,
-	)
-	if err != nil {
-		log.WithError(err).
-			Error("activate schedules failed; workflow ACTIVE but schedules stale; retry to reconcile",
-				"workflow_id", def.ID)
-		return fmt.Errorf("activate schedules: %w", err)
-	}
-
-	// Trigger bindings (switch versions) + signal routes.
-	spec, err := dsl.Parse([]byte(def.DSLBlob))
-	if err != nil {
-		return fmt.Errorf("parse DSL: %w", err)
-	}
-
-	err = b.assertRouting(ctx, def, spec)
-	if err != nil {
-		log.WithError(err).
-			Error("routing activation failed; workflow ACTIVE but routing stale; retry to reconcile",
-				"workflow_id", def.ID)
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		return fmt.Errorf("%w: %w", ErrWorkflowNotFound, err)
+	default:
 		return err
 	}
-	return nil
 }
 
-// assertRouting makes def's triggers the only live bindings of its workflow
-// name and upserts its signal routes. Idempotent; safe to re-run.
-func (b *workflowBusiness) assertRouting(
-	ctx context.Context,
+// planActivation is the ActivationPlanner of ActivateWorkflow. It runs inside
+// the activation transaction, on locked rows.
+//
+// Each of the version's schedules gets its next fire so that switching
+// versions neither skips nor repeats a fire:
+//   - a schedule that is already active keeps its next fire (re-activation);
+//   - otherwise, when another version's active schedule of the same name is
+//     taken over, its pending fire carries over if the cron and time zone are
+//     unchanged, and a fire that is already due carries over whatever the
+//     cron (it fires once, on the new version);
+//   - otherwise the next fire is computed from now.
+//
+// The superseded schedule is turned off in the same transaction, so the
+// scheduler fires a carried-over time once.
+func planActivation(
 	def *models.WorkflowDefinition,
-	spec *dsl.WorkflowSpec,
-) error {
-	target := routingTarget(def)
+	own, othersActive []*models.ScheduleDefinition,
+	now time.Time,
+) (*repository.ActivationPlan, error) {
+	spec, err := dsl.Parse([]byte(def.DSLBlob))
+	if err != nil {
+		return nil, fmt.Errorf("parse DSL: %w", err)
+	}
 	bindings, routes := planRouting(spec)
 
-	if err := b.triggerRepo.ReplaceForWorkflow(ctx, target, bindings); err != nil {
-		return fmt.Errorf("activate trigger bindings: %w", err)
+	previous := make(map[string]*models.ScheduleDefinition, len(othersActive))
+	for _, sch := range othersActive {
+		if sch.NextFireAt == nil {
+			continue
+		}
+		if cur, ok := previous[sch.Name]; !ok || sch.NextFireAt.Before(*cur.NextFireAt) {
+			previous[sch.Name] = sch
+		}
 	}
 
-	if err := b.routeRepo.ReplaceForWorkflowVersion(ctx, target, routes); err != nil {
-		return fmt.Errorf("activate signal routes: %w", err)
+	fires := make([]repository.ScheduleActivation, 0, len(own))
+	for _, sch := range own {
+		if sch.Active && sch.NextFireAt != nil {
+			fires = append(fires, repository.ScheduleActivation{
+				ID: sch.ID, NextFireAt: *sch.NextFireAt, JitterSeconds: sch.JitterSeconds,
+			})
+			continue
+		}
+		if prev, ok := previous[sch.Name]; ok {
+			sameCadence := prev.CronExpr == sch.CronExpr && prev.Timezone == sch.Timezone
+			if sameCadence || !prev.NextFireAt.After(now) {
+				fires = append(fires, repository.ScheduleActivation{
+					ID: sch.ID, NextFireAt: *prev.NextFireAt, JitterSeconds: prev.JitterSeconds,
+				})
+				continue
+			}
+		}
+		fire, planErr := nextScheduleFire(sch, now)
+		if planErr != nil {
+			return nil, planErr
+		}
+		fires = append(fires, fire)
 	}
 
-	return nil
+	return &repository.ActivationPlan{Fires: fires, Bindings: bindings, Routes: routes}, nil
 }
 
-func routingTarget(def *models.WorkflowDefinition) repository.WorkflowRoutingTarget {
-	return repository.WorkflowRoutingTarget{
-		WorkflowName:    def.Name,
-		WorkflowVersion: def.WorkflowVersion,
-		TenantID:        def.TenantID,
-		PartitionID:     def.PartitionID,
+// nextScheduleFire is the schedule's next nominal fire after now plus its
+// deterministic jitter.
+func nextScheduleFire(sch *models.ScheduleDefinition, now time.Time) (repository.ScheduleActivation, error) {
+	cronSched, err := dsl.ParseCron(sch.CronExpr)
+	if err != nil {
+		return repository.ScheduleActivation{}, fmt.Errorf("parse cron for %s: %w", sch.Name, err)
 	}
+	nominal, err := cronSched.NextInZone(now, sch.Timezone)
+	if err != nil {
+		return repository.ScheduleActivation{}, fmt.Errorf("timezone for %s: %w", sch.Name, err)
+	}
+	jitter := dsl.JitterFor(sch.ID, cronSched, nominal)
+	return repository.ScheduleActivation{
+		ID:            sch.ID,
+		NextFireAt:    nominal.Add(jitter),
+		JitterSeconds: int(jitter / time.Second),
+	}, nil
 }
 
 // planRouting builds the binding and route rows for spec. Pure — no DB access.
@@ -581,39 +587,13 @@ func (b *workflowBusiness) ArchiveWorkflow(ctx context.Context, id string) error
 }
 
 func (b *workflowBusiness) archiveWorkflow(ctx context.Context, id string) error {
-	log := util.Log(ctx)
-
-	// Primary read: read-your-writes for the read-modify-write archive (a
-	// just-created/activated workflow may not have replicated yet).
-	def, err := b.defRepo.GetByIDForUpdate(ctx, id)
+	// One transaction; only this version's schedules and trigger bindings
+	// turn off, so archiving a superseded version never stops the live one.
+	def, err := b.defRepo.ArchiveVersion(ctx, id)
 	if err != nil {
-		return fmt.Errorf("%w: %w", ErrWorkflowNotFound, err)
+		return classifyLifecycleErr(err)
 	}
-	err = def.TransitionTo(models.WorkflowStatusArchived)
-	if err != nil {
-		return fmt.Errorf("%w: %w", ErrInvalidWorkflowStatus, err)
-	}
-
-	// Tx1: schedules off FIRST (safe failure ordering).
-	err = b.scheduleRepo.DeactivateByWorkflow(ctx, def.Name, def.TenantID, def.PartitionID)
-	if err != nil {
-		return fmt.Errorf("deactivate schedules: %w", err)
-	}
-
-	// This version's trigger bindings off too. Its signal routes stay in
-	// force for instances still running on it.
-	err = b.triggerRepo.DeactivateByWorkflowVersion(ctx, routingTarget(def))
-	if err != nil {
-		return fmt.Errorf("deactivate trigger bindings: %w", err)
-	}
-
-	// Tx2: workflow status.
-	err = b.defRepo.Update(ctx, def)
-	if err != nil {
-		log.WithError(err).
-			Error("workflow status update failed after schedules deactivated; retry to reconcile",
-				"workflow_id", def.ID)
-		return fmt.Errorf("update workflow status: %w", err)
-	}
+	util.Log(ctx).Info("workflow archived", "workflow_id", def.ID, "name", def.Name,
+		"version", def.WorkflowVersion)
 	return nil
 }

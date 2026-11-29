@@ -62,9 +62,27 @@ func (r *signalRouteRepository) ReplaceForWorkflowVersion(
 	target WorkflowRoutingTarget,
 	routes []*models.SignalRoute,
 ) error {
-	now := time.Now().UTC()
-	ids := make([]string, 0, len(routes))
+	db := r.BaseRepository.Pool().DB(ctx, false)
+	txErr := db.Transaction(func(tx *gorm.DB) error {
+		return replaceSignalRoutesTx(tx, target, routes, time.Now().UTC())
+	})
+	if txErr != nil {
+		return fmt.Errorf("replace signal routes for %s v%d: %w", target.WorkflowName, target.WorkflowVersion, txErr)
+	}
 
+	return nil
+}
+
+// replaceSignalRoutesTx makes routes the active signal routes of target's
+// version, inside the caller's transaction. Other versions keep theirs for
+// the instances still running on them.
+func replaceSignalRoutesTx(
+	tx *gorm.DB,
+	target WorkflowRoutingTarget,
+	routes []*models.SignalRoute,
+	now time.Time,
+) error {
+	ids := make([]string, 0, len(routes))
 	for i, route := range routes {
 		stampDeterministicRow(&route.BaseModel, routingRowID("sr_", "signal", target, i), target, now)
 		route.WorkflowName = target.WorkflowName
@@ -73,39 +91,29 @@ func (r *signalRouteRepository) ReplaceForWorkflowVersion(
 		ids = append(ids, route.ID)
 	}
 
-	db := r.BaseRepository.Pool().DB(ctx, false)
-
-	txErr := db.Transaction(func(tx *gorm.DB) error {
-		if len(routes) > 0 {
-			upsert := tx.Clauses(clause.OnConflict{
-				Columns: []clause.Column{{Name: "id"}},
-				DoUpdates: clause.AssignmentColumns([]string{
-					"event_type", "signal_name", "filter", "key_expr", "instance_expr",
-					"active", "modified_at", "deleted_at",
-				}),
-			}).Create(&routes)
-			if upsert.Error != nil {
-				return fmt.Errorf("upsert signal routes: %w", upsert.Error)
-			}
+	if len(routes) > 0 {
+		upsert := tx.Clauses(clause.OnConflict{
+			Columns: []clause.Column{{Name: "id"}},
+			DoUpdates: clause.AssignmentColumns([]string{
+				"event_type", "signal_name", "filter", "key_expr", "instance_expr",
+				"active", "modified_at", "deleted_at",
+			}),
+		}).Create(&routes)
+		if upsert.Error != nil {
+			return fmt.Errorf("upsert signal routes: %w", upsert.Error)
 		}
+	}
 
-		stale := tx.Model(&models.SignalRoute{}).
-			Where(
-				"tenant_id = ? AND partition_id = ? AND workflow_name = ? AND workflow_version = ? AND active = true AND deleted_at IS NULL",
-				target.TenantID, target.PartitionID, target.WorkflowName, target.WorkflowVersion,
-			)
-		if len(ids) > 0 {
-			stale = stale.Where("id NOT IN ?", ids)
-		}
-
-		if staleErr := stale.UpdateColumns(map[string]any{"active": false, "modified_at": now}).Error; staleErr != nil {
-			return fmt.Errorf("deactivate stale signal routes: %w", staleErr)
-		}
-
-		return nil
-	})
-	if txErr != nil {
-		return fmt.Errorf("replace signal routes for %s v%d: %w", target.WorkflowName, target.WorkflowVersion, txErr)
+	stale := tx.Model(&models.SignalRoute{}).
+		Where(
+			"tenant_id = ? AND partition_id = ? AND workflow_name = ? AND workflow_version = ? AND active = true AND deleted_at IS NULL",
+			target.TenantID, target.PartitionID, target.WorkflowName, target.WorkflowVersion,
+		)
+	if len(ids) > 0 {
+		stale = stale.Where("id NOT IN ?", ids)
+	}
+	if staleErr := stale.UpdateColumns(map[string]any{"active": false, "modified_at": now}).Error; staleErr != nil {
+		return fmt.Errorf("deactivate stale signal routes: %w", staleErr)
 	}
 
 	return nil

@@ -290,43 +290,53 @@ func (r *scheduleRepository) ActivateByWorkflow(
 			return fmt.Errorf("deactivate sibling versions: %w", err)
 		}
 
-		if len(fires) == 0 {
-			return nil
-		}
-
-		// Step 2: activate this version's schedules via VALUES-join UPDATE.
-		// Positional order: modified_at, then the VALUES tuples, then tenant_id, partition_id.
-		// IDs are stored as character varying — cast to ::text, not ::uuid.
-		tuples := make([]string, 0, len(fires))
-		orderedArgs := make([]any, 0, 1+activateArgsPerFire*len(fires)+activateArgsTrailingCount)
-		orderedArgs = append(orderedArgs, now) // modified_at placeholder
-		for i, f := range fires {
-			if i == 0 {
-				tuples = append(tuples, "(?::text, ?::timestamptz, ?::int)")
-			} else {
-				tuples = append(tuples, "(?, ?, ?)")
-			}
-			orderedArgs = append(orderedArgs, f.ID, f.NextFireAt, f.JitterSeconds)
-		}
-		orderedArgs = append(orderedArgs, tenantID, partitionID)
-
-		sql := fmt.Sprintf(`
-			UPDATE schedule_definitions s
-			   SET active = true,
-			       next_fire_at = v.next_fire_at,
-			       jitter_seconds = v.jitter_seconds,
-			       modified_at = ?
-			  FROM (VALUES %s)
-			    AS v(id, next_fire_at, jitter_seconds)
-			 WHERE s.id = v.id
-			   AND s.tenant_id = ?
-			   AND s.partition_id = ?
-			   AND s.deleted_at IS NULL`,
-			strings.Join(tuples, ", "),
-		)
-
-		return tx.Exec(sql, orderedArgs...).Error
+		return activateScheduleRowsTx(tx, fires, tenantID, partitionID, now)
 	})
+}
+
+// activateScheduleRowsTx turns on the listed schedule rows with their planned
+// next fire, inside the caller's transaction.
+func activateScheduleRowsTx(
+	tx *gorm.DB,
+	fires []ScheduleActivation,
+	tenantID, partitionID string,
+	now time.Time,
+) error {
+	if len(fires) == 0 {
+		return nil
+	}
+
+	// Positional order: modified_at, then the VALUES tuples, then tenant_id, partition_id.
+	// IDs are stored as character varying — cast to ::text, not ::uuid.
+	tuples := make([]string, 0, len(fires))
+	orderedArgs := make([]any, 0, 1+activateArgsPerFire*len(fires)+activateArgsTrailingCount)
+	orderedArgs = append(orderedArgs, now) // modified_at placeholder
+	for i, f := range fires {
+		if i == 0 {
+			tuples = append(tuples, "(?::text, ?::timestamptz, ?::int)")
+		} else {
+			tuples = append(tuples, "(?, ?, ?)")
+		}
+		orderedArgs = append(orderedArgs, f.ID, f.NextFireAt, f.JitterSeconds)
+	}
+	orderedArgs = append(orderedArgs, tenantID, partitionID)
+
+	sql := fmt.Sprintf(`
+		UPDATE schedule_definitions s
+		   SET active = true,
+		       next_fire_at = v.next_fire_at,
+		       jitter_seconds = v.jitter_seconds,
+		       modified_at = ?
+		  FROM (VALUES %s)
+		    AS v(id, next_fire_at, jitter_seconds)
+		 WHERE s.id = v.id
+		   AND s.tenant_id = ?
+		   AND s.partition_id = ?
+		   AND s.deleted_at IS NULL`,
+		strings.Join(tuples, ", "),
+	)
+
+	return tx.Exec(sql, orderedArgs...).Error
 }
 
 // DeactivateByWorkflow deactivates all non-deleted schedules for the given workflow

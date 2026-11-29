@@ -38,6 +38,12 @@ type WorkflowDefinitionRepository interface {
 	ListActiveByName(ctx context.Context, name string, limit int) ([]*models.WorkflowDefinition, error)
 	ListPage(ctx context.Context, filter WorkflowDefinitionListFilter) (*WorkflowDefinitionPage, error)
 	Update(ctx context.Context, def *models.WorkflowDefinition) error
+	// ActivateVersion makes id the single ACTIVE version of its name (one
+	// transaction; see the implementation).
+	ActivateVersion(ctx context.Context, id string, plan ActivationPlanner) (*models.WorkflowDefinition, error)
+	// ArchiveVersion archives id, turning off only that version's schedules
+	// and trigger bindings.
+	ArchiveVersion(ctx context.Context, id string) (*models.WorkflowDefinition, error)
 }
 
 type WorkflowDefinitionListFilter struct {

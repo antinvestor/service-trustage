@@ -53,8 +53,9 @@ func SyncFromDir(ctx context.Context, client WorkflowClient, dir string) error {
 // Each document goes through CreateWorkflow, which is idempotent: an
 // identical live version is returned as is, and when that version is ACTIVE
 // the server re-asserts its trigger bindings and signal routes. A version
-// that is not yet ACTIVE is then activated, which switches the workflow's
-// trigger bindings to it.
+// that is not yet ACTIVE is then activated, which makes it the workflow's
+// only ACTIVE version: the server archives the older ones and hands their
+// schedules and trigger bindings to it in one transaction.
 func SyncFromFS(ctx context.Context, client WorkflowClient, fsys fs.FS) error {
 	log := util.Log(ctx)
 
