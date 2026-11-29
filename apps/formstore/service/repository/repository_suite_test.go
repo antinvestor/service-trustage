@@ -209,7 +209,10 @@ func (s *RepositorySuite) TestMigrate_CreatesTablesAndIndexes() {
 	s.Require().NoError(err)
 	manager.AddPool(ctx, datastore.DefaultPoolName, s.dbPool)
 
-	s.Require().NoError(Migrate(ctx, manager))
+	// The setup Job migrates without caller claims (no tenancy binding):
+	// CREATE/DROP INDEX CONCURRENTLY cannot run inside the transaction that
+	// Frame v3.0.1 opens to bind a tenant-scoped caller.
+	s.Require().NoError(Migrate(context.Background(), manager))
 
 	db := s.dbPool.DB(ctx, false)
 	s.True(db.Migrator().HasTable(&models.FormDefinition{}))
