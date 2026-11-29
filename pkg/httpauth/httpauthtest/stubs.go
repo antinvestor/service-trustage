@@ -73,7 +73,7 @@ func (a *Authenticator) Calls() int {
 }
 
 // Authorizer answers every Check with Allow and records the requests.
-// Methods other than Check and WriteTuple are not implemented.
+// Methods other than Check, WriteTuple and ListRelations are not implemented.
 type Authorizer struct {
 	security.Authorizer
 
@@ -94,6 +94,17 @@ func (a *Authorizer) Check(_ context.Context, req security.CheckRequest) (securi
 // WriteTuple accepts the tenancy checker's self-heal write without effect.
 func (a *Authorizer) WriteTuple(context.Context, security.RelationTuple) error {
 	return nil
+}
+
+// ListRelations reports the member tuple the tenancy service writes for the
+// registered partition TenantID/PartitionID, which Frame's tenancy checker
+// requires before it self-heals an internal caller's access. Any other
+// object has no relations.
+func (a *Authorizer) ListRelations(_ context.Context, object security.ObjectRef) ([]security.RelationTuple, error) {
+	if object.ID != TenantID+"/"+PartitionID {
+		return nil, nil
+	}
+	return []security.RelationTuple{{Object: object, Relation: "member"}}, nil
 }
 
 // Checks returns the recorded check requests.
