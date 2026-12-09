@@ -609,14 +609,8 @@ func (r *workflowRuntimeRepository) FailExecution(ctx context.Context, req *Fail
 	ctx = security.SkipTenancyChecksOnClaims(ctx)
 
 	return r.BaseRepository.Pool().DB(ctx, false).Transaction(func(tx *gorm.DB) error {
-		if req.VerifyToken {
-			if _, err := lockExecutionByToken(tx, req.Execution.ID, req.TokenHash, req.ExpectedStatus); err != nil {
-				return err
-			}
-		} else {
-			if _, err := lockExecutionByStatus(tx, req.Execution.ID, req.ExpectedStatus); err != nil {
-				return err
-			}
+		if err := lockFailingExecution(tx, req); err != nil {
+			return err
 		}
 
 		now := time.Now()
@@ -664,6 +658,17 @@ func (r *workflowRuntimeRepository) FailExecution(ctx context.Context, req *Fail
 
 		return nil
 	})
+}
+
+// lockFailingExecution verifies the execution is still in the expected state
+// (and, when requested, still holds the presented token) before it is failed.
+func lockFailingExecution(tx *gorm.DB, req *FailExecutionRequest) error {
+	if req.VerifyToken {
+		_, err := lockExecutionByToken(tx, req.Execution.ID, req.TokenHash, req.ExpectedStatus)
+		return err
+	}
+	_, err := lockExecutionByStatus(tx, req.Execution.ID, req.ExpectedStatus)
+	return err
 }
 
 func (r *workflowRuntimeRepository) CreateRetryExecution(
