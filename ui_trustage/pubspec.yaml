@@ -21,7 +21,7 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  antinvestor_ui_core: ^0.6.0
+  antinvestor_ui_core: ^0.8.0
   antinvestor_api_runtime: ^0.2.0
   antinvestor_api_event: ^0.2.0
   antinvestor_api_signal: ^0.2.0
