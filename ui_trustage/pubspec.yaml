@@ -4,7 +4,7 @@ description: >
   Command deck, run explorer with execution graph, execution queue,
   workflow catalog, and operator action center for tracing and managing
   durable workflow executions.
-version: 0.3.0
+version: 0.3.1
 repository: https://github.com/antinvestor/service-trustage
 homepage: https://github.com/antinvestor/service-trustage/tree/main/ui_trustage
 issue_tracker: https://github.com/antinvestor/service-trustage/issues

@@ -1,3 +1,7 @@
+## 0.3.1
+
+- Keep the Flutter-upgraded `analysis_options.yaml` so publishing does not run from a dirty tree.
+
 ## 0.3.0
 
 - Move to `antinvestor_ui_core` 0.8.0.
