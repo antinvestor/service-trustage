@@ -1,3 +1,7 @@
+## 0.3.0
+
+- Move to `antinvestor_ui_core` 0.8.0.
+
 # Changelog
 
 ## 0.2.0
