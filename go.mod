@@ -3,17 +3,17 @@ module github.com/antinvestor/service-trustage
 go 1.27.5
 
 require (
-	buf.build/gen/go/antinvestor/common/protocolbuffers/go v1.36.12-20260509050709-3f270876dbf3.2
-	buf.build/gen/go/antinvestor/files/connectrpc/go/v2 v2.0.2-20260831171628-44ac946cc1ed.1
-	buf.build/gen/go/antinvestor/files/protocolbuffers/go v1.36.12-20260831171628-44ac946cc1ed.2
+	buf.build/gen/go/antinvestor/common/protocolbuffers/go v1.36.12-20261210190408-e1a7c9965ee3.2
+	buf.build/gen/go/antinvestor/files/connectrpc/go/v2 v2.2.0-20261219060037-83f4258aa44f.1
+	buf.build/gen/go/antinvestor/files/protocolbuffers/go v1.36.12-20261219060037-83f4258aa44f.2
 	buf.build/gen/go/gnostic/gnostic/protocolbuffers/go v1.36.12-20230414000709-087bc8072ce4.2
-	connectrpc.com/connect/v2 v2.0.2
-	github.com/antinvestor/common/v3 v3.0.2
-	github.com/google/cel-go v0.30.0
+	cel.dev/cel-go v0.33.5
+	connectrpc.com/connect/v2 v2.2.0
+	github.com/antinvestor/common/v3 v3.2.0
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/lib/pq v1.12.3
 	github.com/openai/openai-go/v3 v3.111.0
-	github.com/pitabwire/frame/v3 v3.0.8
+	github.com/pitabwire/frame/v3 v3.0.9
 	github.com/pitabwire/natspubsub v0.8.6
 	github.com/pitabwire/util v0.9.1
 	github.com/robfig/cron/v3 v3.0.1
@@ -34,9 +34,8 @@ require (
 )
 
 require (
-	buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go v1.36.12-20260825204119-511051f7f437.2 // indirect
+	buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go v1.36.12-20261204210525-474a40234d2e.2 // indirect
 	buf.build/go/protovalidate v1.4.1 // indirect
-	cel.dev/cel-go v0.33.4 // indirect
 	cel.dev/expr v0.26.0 // indirect
 	cloud.google.com/go/auth v0.24.5 // indirect
 	cloud.google.com/go/auth/oauth2adapt v0.3.1 // indirect

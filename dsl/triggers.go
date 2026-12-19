@@ -19,7 +19,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/google/cel-go/cel"
+	"cel.dev/cel-go/cel"
 )
 
 // TriggerSpec starts a new instance of the workflow when an event of

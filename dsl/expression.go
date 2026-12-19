@@ -17,8 +17,8 @@ package dsl
 import (
 	"fmt"
 
-	"github.com/google/cel-go/cel"
-	"github.com/google/cel-go/checker"
+	"cel.dev/cel-go/cel"
+	"cel.dev/cel-go/checker"
 )
 
 const celCostBudget = 10000
