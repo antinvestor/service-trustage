@@ -489,19 +489,20 @@ func TestValidDNSName_LegitimateAndMalformedLabels(t *testing.T) {
 	for host, want := range map[string]bool{
 		"svc-name.ns.svc.cluster.local":               true,
 		"service-trustage.trustage.svc.cluster.local": true,
-		"my_svc.ns.svc":                               true,
-		"a1.b2.svc":                                   true,
-		"x0.ns.svc":                                   true,
-		"0abc.ns.svc":                                 true,
-		"deadbeef.ns.svc":                             true,
-		"0x.ns.svc":                                   true,
-		strings.Repeat("a", 63) + ".ns.svc":           true,
-		strings.Repeat("a", 64) + ".ns.svc":           false,
-		"123.ns.svc":                                  false, // all-digit label: see release notes
-		"s.123.svc":                                   false,
-		"0xdeadbeef.ns.svc":                           false, // 0x-hex label
-		"-a.ns.svc":                                   false,
-		"a-.ns.svc":                                   false,
+
+		"my_svc.ns.svc":                     true,
+		"a1.b2.svc":                         true,
+		"x0.ns.svc":                         true,
+		"0abc.ns.svc":                       true,
+		"deadbeef.ns.svc":                   true,
+		"0x.ns.svc":                         true,
+		strings.Repeat("a", 63) + ".ns.svc": true,
+		strings.Repeat("a", 64) + ".ns.svc": false,
+		"123.ns.svc":                        false, // all-digit label: see release notes
+		"s.123.svc":                         false,
+		"0xdeadbeef.ns.svc":                 false, // 0x-hex label
+		"-a.ns.svc":                         false,
+		"a-.ns.svc":                         false,
 	} {
 		require.Equal(t, want, validDNSName(host), host)
 	}
