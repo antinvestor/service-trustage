@@ -18,7 +18,7 @@ import (
 	"fmt"
 
 	"cel.dev/cel-go/cel"
-	"cel.dev/cel-go/checker"
+	"cel.dev/cel-go/common/cost"
 )
 
 const celCostBudget = 10000
@@ -26,15 +26,15 @@ const celCostBudget = 10000
 // defaultCostEstimator provides default cost estimates for CEL expressions.
 type defaultCostEstimator struct{}
 
-func (defaultCostEstimator) EstimateSize(_ checker.AstNode) *checker.SizeEstimate {
+func (defaultCostEstimator) EstimateSize(_ cost.AstNode) *cost.SizeEstimate {
 	return nil
 }
 
 func (defaultCostEstimator) EstimateCallCost(
 	_, _ string,
-	_ *checker.AstNode,
-	_ []checker.AstNode,
-) *checker.CallEstimate {
+	_ *cost.AstNode,
+	_ []cost.AstNode,
+) *cost.CallEstimate {
 	return nil
 }
 
