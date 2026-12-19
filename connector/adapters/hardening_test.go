@@ -489,6 +489,7 @@ func TestValidDNSName_LegitimateAndMalformedLabels(t *testing.T) {
 	for host, want := range map[string]bool{
 		"svc-name.ns.svc.cluster.local":               true,
 		"service-trustage.trustage.svc.cluster.local": true,
+
 		"my_svc.ns.svc":                     true,
 		"a1.b2.svc":                         true,
 		"x0.ns.svc":                         true,

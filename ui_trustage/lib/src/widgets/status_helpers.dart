@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Strips common prefixes and humanizes a status token.
 /// e.g. "EXECUTION_STATUS_RUNNING" → "running"

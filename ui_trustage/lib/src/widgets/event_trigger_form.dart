@@ -1,7 +1,8 @@
 import 'dart:convert';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../providers/trustage_providers.dart';
 import 'trustage_panel.dart';
 
@@ -18,8 +19,7 @@ class _EventTriggerFormState extends ConsumerState<EventTriggerForm> {
   final _sourceCtl = TextEditingController(text: 'ops-console');
   final _idempotencyCtl = TextEditingController();
   final _payloadCtl = TextEditingController(
-    text:
-        '{\n  "order_id": "ORD-001",\n  "amount": 1500,\n  "currency": "KES"\n}',
+    text: '{\n  "order_id": "ORD-001",\n  "amount": 1500,\n  "currency": "KES"\n}',
   );
   bool _busy = false;
   String? _statusMessage;
