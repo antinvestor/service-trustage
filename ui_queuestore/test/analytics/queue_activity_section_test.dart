@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import 'package:antinvestor_ui_core/antinvestor_ui_core.dart';
 import 'package:antinvestor_ui_queuestore/antinvestor_ui_queuestore.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;

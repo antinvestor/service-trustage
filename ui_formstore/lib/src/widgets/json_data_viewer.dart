@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Displays a JSON map as a formatted key-value list inside a card.
 class JsonDataViewer extends StatelessWidget {
