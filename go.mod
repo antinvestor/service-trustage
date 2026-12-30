@@ -10,7 +10,7 @@ require (
 	cel.dev/cel-go v0.33.5
 	connectrpc.com/connect/v2 v2.2.0
 	github.com/antinvestor/common/v3 v3.2.0
-	github.com/jackc/pgx/v5 v5.13.0
+	github.com/jackc/pgx/v5 v5.14.1
 	github.com/lib/pq v1.12.3
 	github.com/openai/openai-go/v3 v3.111.0
 	github.com/pitabwire/frame/v3 v3.0.9
